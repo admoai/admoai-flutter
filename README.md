@@ -1492,6 +1492,23 @@ class _LeadAdState extends State<LeadAd> implements LeadFormHost {
   @override
   void initState() {
     super.initState();
+    _start();
+  }
+
+  // Flutter reuses this State when the parent passes another creative: the old
+  // controller belongs to the old creative, so release it and start again.
+  @override
+  void didUpdateWidget(LeadAd oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.creative != widget.creative ||
+        oldWidget.sdk != widget.sdk ||
+        oldWidget.presentation != widget.presentation) {
+      _release();
+      _start();
+    }
+  }
+
+  void _start() {
     // Null when the app did not opt in, the device cannot host the form, or the
     // creative carries no usable form: show the creative as an ordinary ad.
     final controller = widget.sdk.createLeadFormController(
@@ -1559,6 +1576,14 @@ class _LeadAdState extends State<LeadAd> implements LeadFormHost {
 
   /// Closes the form, releases the controller and lets the ad go. Safe to repeat.
   void _finish() {
+    if (_controller == null) return;
+    _release();
+    if (mounted) setState(() {});
+    widget.onFinished();
+  }
+
+  /// Closes what is shown and disposes the controller.
+  void _release() {
     final controller = _controller;
     if (controller == null) return;
     _controller = null;
@@ -1566,11 +1591,13 @@ class _LeadAdState extends State<LeadAd> implements LeadFormHost {
     controller.setVisible(false);
     if (_routeOpen && mounted) {
       _routeOpen = false;
-      Navigator.of(context).pop(); // the route's .then() finds nothing left to do
+      // After the frame: this can run while Flutter builds (didUpdateWidget).
+      // The route's .then() then finds nothing left to do.
+      final navigator = Navigator.of(context);
+      WidgetsBinding.instance.addPostFrameCallback((_) => navigator.pop());
     }
+    _formShown = false;
     unawaited(controller.dispose());
-    if (mounted) setState(() => _formShown = false);
-    widget.onFinished();
   }
 
   @override
@@ -1636,17 +1663,38 @@ class LeadFormFrame extends StatefulWidget {
 }
 
 class _LeadFormFrameState extends State<LeadFormFrame> {
+  late final AppLifecycleListener _lifecycle;
+  bool _routeOnTop = true;
+  bool _appResumed = true;
+
   @override
   void initState() {
     super.initState();
-    // On screen from the next frame. The form shows itself once it is ready.
+    _lifecycle = AppLifecycleListener(onStateChange: (state) {
+      _appResumed = state == AppLifecycleState.resumed;
+      _report();
+    });
+  }
+
+  // Runs again whenever another route covers this one or uncovers it.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _routeOnTop = ModalRoute.of(context)?.isCurrent ?? true;
+    _report();
+  }
+
+  /// Visible means: mounted, its route on top, the app in the foreground. The
+  /// form shows itself once it is ready, under your loading UI until then.
+  void _report() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) widget.controller.setVisible(true);
+      if (mounted) widget.controller.setVisible(_routeOnTop && _appResumed);
     });
   }
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     widget.controller.setVisible(false);
     super.dispose();
   }
