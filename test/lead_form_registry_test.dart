@@ -3,7 +3,10 @@ import 'dart:io';
 
 import 'package:admoai/admoai.dart';
 import 'package:admoai/src/interactive/bridge_protocol.dart';
+import 'package:admoai/src/interactive/lead_form_controller.dart'
+    show leadFormSurfaceId;
 import 'package:admoai/src/interactive/lead_form_registry.dart';
+import 'package:admoai/src/interactive/secure_form_surface.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -221,6 +224,29 @@ void main() {
 
     await forms.last.controller.dispose();
     expect(second.controller.state.value, isA<LeadFormPreparing>());
+  });
+
+  scenario('a retry of a form nobody opened waits for a place', () async {
+    final w = world();
+    final forms = await hiddenForms(w);
+    final waiting = form(w);
+    await waiting.controller.prepare();
+    expect(waiting.controller.state.value, isA<LeadFormIdle>());
+
+    // One hidden form loses its web content: its place goes to the waiting form.
+    final failing = forms.first;
+    failing.page.surface.emit(SurfaceEvent(
+        leadFormSurfaceId(failing.controller), SurfaceEventKind.renderGone));
+    await Future<void>.delayed(Duration.zero);
+    expect(waiting.controller.state.value, isA<LeadFormPreparing>());
+
+    await failing.controller.retry();
+    expect(failing.controller.state.value, isA<LeadFormIdle>());
+    expect(failing.page.surface.created, hasLength(1));
+
+    await forms.last.controller.dispose();
+    expect(failing.controller.state.value, isA<LeadFormPreparing>());
+    expect(failing.page.surface.created, hasLength(2));
   });
 
   scenario('a form that becomes visible no longer counts toward the bound',

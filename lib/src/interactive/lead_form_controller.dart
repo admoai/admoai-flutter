@@ -448,7 +448,19 @@ class LeadFormController {
     _activation = null;
     _websiteLinkHanded = false;
     _endLookup();
+    // A form nobody opened yet takes a hidden place again, or waits for one.
+    if (!_pendingOpen &&
+        !_everVisible &&
+        _registry?.mayPrepare(this) == false) {
+      _surfaceStarted = false;
+      _set(const LeadFormIdle());
+      _registry?.queue(this);
+      return;
+    }
+    _surfaceStarted = true;
+    _surfaceDestroyed = false;
     _set(const LeadFormPreparing());
+    if (_disposed) return;
     await _createSurface();
   }
 
