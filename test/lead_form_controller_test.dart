@@ -8,6 +8,7 @@ import 'package:admoai/src/interactive/bridge_protocol.dart'
 import 'package:admoai/src/interactive/lead_form_beacon.dart';
 import 'package:admoai/src/models/interactive_experience.dart'
     show stampLeadGenerationDeadline;
+import 'package:admoai/src/utils/boot_clock.dart';
 import 'package:admoai/src/interactive/contract/bridge_messages.g.dart';
 import 'package:admoai/src/interactive/lead_form_controller.dart'
     show leadFormActivation, leadFormSurfaceId;
@@ -1307,6 +1308,56 @@ void main() {
       mono = const Duration(minutes: 2);
       await s2.controller.open();
       expect(s2.state, isA<LeadFormExpired>());
+    });
+
+    test('a device clock set back during sleep cannot keep a form alive',
+        () async {
+      final experience = descriptor();
+      final deviceNow =
+          experience.expiresAt.subtract(const Duration(minutes: 1));
+      stampLeadGenerationDeadline(experience,
+          serverDate: deviceNow,
+          deviceNow: deviceNow,
+          receivedAt: Duration.zero);
+      var now = deviceNow;
+      var boot = Duration.zero;
+      final r = FakeRig(experience, fixtures, now,
+          clock: () => now, monotonic: () => boot);
+      await r.controller.prepare();
+      r.say('bridge_ready');
+      r.say('prepared');
+      // 10 s awake, the wall clock moved back 2 minutes, then 2 minutes asleep:
+      // the wall clock shows less time passed; the boot clock counted it all.
+      now = deviceNow.subtract(const Duration(minutes: 2));
+      boot = const Duration(minutes: 2, seconds: 10);
+
+      await r.controller.open();
+
+      expect(r.state, isA<LeadFormExpired>());
+    });
+
+    test('the boot clock moves forward', () async {
+      final a = bootClockNow();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final b = bootClockNow();
+      expect(b - a, greaterThanOrEqualTo(const Duration(milliseconds: 40)));
+    });
+
+    test('a listener that expires a preparing form gets no view for it',
+        () async {
+      var now = beforeExpiry;
+      final r = FakeRig(descriptor(), fixtures, now, clock: () => now);
+      r.controller.state.addListener(() {
+        if (r.state is LeadFormPreparing) {
+          now = afterExpiry;
+          unawaited(r.controller.open());
+        }
+      });
+
+      await r.controller.prepare();
+
+      expect(r.state, isA<LeadFormExpired>());
+      expect(r.surface.created, isEmpty);
     });
 
     test('a late answer for a replaced view changes nothing', () async {

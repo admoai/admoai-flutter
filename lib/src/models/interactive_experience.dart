@@ -6,6 +6,7 @@
 library;
 
 import '../interactive/bridge_protocol.dart' show BridgeContract;
+import '../utils/boot_clock.dart';
 
 /// A standard attribute an app may be able to fill into a Lead Generation form.
 enum StandardAttributeKey {
@@ -193,11 +194,9 @@ typedef LeadGenerationDeadline = ({
 final Expando<LeadGenerationDeadline> _deadlines =
     Expando<LeadGenerationDeadline>();
 
-final Stopwatch _monotonic = Stopwatch()..start();
-
-/// SDK-internal: elapsed time on a clock the device's wall clock cannot move.
-/// It may stop while the device sleeps, so it is never the only judge.
-Duration leadGenerationMonotonicNow() => _monotonic.elapsed;
+/// SDK-internal: elapsed time on a clock that the device's wall clock cannot
+/// move and that keeps counting while the device sleeps ([bootClockNow]).
+Duration leadGenerationMonotonicNow() => bootClockNow();
 
 /// SDK-internal: records the server's view of [experience]'s time left, taken
 /// from the decision response's `Date` ([serverDate]), when the response was

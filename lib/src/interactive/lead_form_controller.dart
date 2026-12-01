@@ -162,7 +162,8 @@ class LeadFormController {
     _surfaceStarted = true;
     _surfaceDestroyed = false;
     _set(const LeadFormPreparing());
-    if (_disposed) return;
+    // A listener may have disposed, expired or failed the form meanwhile.
+    if (_disposed || _state.value is! LeadFormPreparing) return;
     await _createSurface();
   }
 
@@ -460,7 +461,8 @@ class LeadFormController {
     _surfaceStarted = true;
     _surfaceDestroyed = false;
     _set(const LeadFormPreparing());
-    if (_disposed) return;
+    // A listener may have disposed, expired or failed the form meanwhile.
+    if (_disposed || _state.value is! LeadFormPreparing) return;
     await _createSurface();
   }
 
