@@ -112,6 +112,10 @@ jobs:
       - name: Analyze
         run: flutter analyze --fatal-infos
 
+      # Every Dart snippet of the README's "Lead Generation forms" section compiles as written.
+      - name: README Lead Generation snippets compile
+        run: tool/readme_snippets.sh
+
       # Public API baseline (api/admoai.api.txt). Red = the API changed and the baseline was
       # not regenerated; the log and the job summary say which changes are breaking.
       - name: Public API check
