@@ -205,7 +205,7 @@ class FakeRig extends FakePage {
     DateTime now, {
     LeadFormPresentation presentation = LeadFormPresentation.inline,
     DateTime Function()? clock,
-    Duration Function()? monotonic,
+    Duration? Function()? monotonic,
     ValueListenable<bool>? foreground,
     LeadFormValueProvider? provider,
     void Function(String)? fireTracking,

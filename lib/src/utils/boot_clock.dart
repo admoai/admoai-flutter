@@ -7,7 +7,8 @@
 /// platform keeps through sleep (Android and Linux `CLOCK_BOOTTIME`; Darwin's
 /// `CLOCK_MONOTONIC`, which counts sleep there). The same clocks the iOS and
 /// Android SDKs use (`clock_gettime_nsec_np(CLOCK_MONOTONIC)`,
-/// `SystemClock.elapsedRealtime`).
+/// `SystemClock.elapsedRealtime`). Where it cannot be read, callers fall back to
+/// the server-corrected wall clock instead of a clock that stops during sleep.
 library;
 
 import 'dart:ffi';
@@ -30,15 +31,15 @@ const int _clockBoottime = 7; // Linux and Android
 const int _clockMonotonicDarwin = 6; // counts sleep on Darwin
 
 /// Elapsed time on a clock that counts device sleep and ignores wall-clock
-/// changes, from an arbitrary origin. Falls back to a [Stopwatch] (which may
-/// stop during sleep) where the platform clock cannot be read.
-Duration bootClockNow() => _reader();
+/// changes, from an arbitrary origin; null when this platform's clock cannot be
+/// read. Once a read fails it stays null for the life of the process, so two
+/// readings are never taken on different time bases.
+Duration? bootClockNow() => _reader();
 
-final Duration Function() _reader = _resolve();
+final Duration? Function() _reader = _resolve();
 
-Duration Function() _resolve() {
-  final fallback = Stopwatch()..start();
-  Duration stopwatch() => fallback.elapsed;
+Duration? Function() _resolve() {
+  Duration? unavailable() => null;
   try {
     final int clockId;
     if (Platform.isAndroid || Platform.isLinux) {
@@ -46,7 +47,7 @@ Duration Function() _resolve() {
     } else if (Platform.isIOS || Platform.isMacOS) {
       clockId = _clockMonotonicDarwin;
     } else {
-      return stopwatch;
+      return unavailable;
     }
     final libc = DynamicLibrary.process();
     final clockGettime =
@@ -54,15 +55,20 @@ Duration Function() _resolve() {
     final malloc = libc.lookupFunction<_MallocC, _MallocDart>('malloc');
     // One buffer for the life of the process: read synchronously, never freed.
     final out = malloc(sizeOf<_Timespec>()).cast<_Timespec>();
-    if (out.address == 0 || clockGettime(clockId, out) != 0) return stopwatch;
+    if (out.address == 0 || clockGettime(clockId, out) != 0) return unavailable;
+    var failed = false;
     return () {
-      if (clockGettime(clockId, out) != 0) return stopwatch();
+      if (failed) return null;
+      if (clockGettime(clockId, out) != 0) {
+        failed = true;
+        return null;
+      }
       final t = out.ref;
       return Duration(
           microseconds: t.seconds * Duration.microsecondsPerSecond +
               t.nanoseconds ~/ 1000);
     };
   } catch (_) {
-    return stopwatch;
+    return unavailable;
   }
 }

@@ -184,8 +184,9 @@ final class LeadGenerationExperience extends InteractiveExperience {
 /// SDK-internal: how [experience]'s expiry is judged without trusting the
 /// device's wall clock, from the decision response that carried it.
 typedef LeadGenerationDeadline = ({
-  /// When it expires on the monotonic clock ([leadGenerationMonotonicNow]).
-  Duration monotonic,
+  /// When it expires on the boot clock ([leadGenerationMonotonicNow]); null
+  /// when that clock could not be read at receipt.
+  Duration? monotonic,
 
   /// Server time minus device time when the response arrived.
   Duration serverOffset,
@@ -195,8 +196,9 @@ final Expando<LeadGenerationDeadline> _deadlines =
     Expando<LeadGenerationDeadline>();
 
 /// SDK-internal: elapsed time on a clock that the device's wall clock cannot
-/// move and that keeps counting while the device sleeps ([bootClockNow]).
-Duration leadGenerationMonotonicNow() => bootClockNow();
+/// move and that keeps counting while the device sleeps ([bootClockNow]), or
+/// null when it cannot be read.
+Duration? leadGenerationMonotonicNow() => bootClockNow();
 
 /// SDK-internal: records the server's view of [experience]'s time left, taken
 /// from the decision response's `Date` ([serverDate]), when the response was
@@ -207,9 +209,11 @@ Duration leadGenerationMonotonicNow() => bootClockNow();
 void stampLeadGenerationDeadline(LeadGenerationExperience experience,
     {required DateTime serverDate,
     required DateTime deviceNow,
-    required Duration receivedAt}) {
+    required Duration? receivedAt}) {
   _deadlines[experience] = (
-    monotonic: receivedAt + experience.expiresAt.difference(serverDate.toUtc()),
+    monotonic: receivedAt == null
+        ? null
+        : receivedAt + experience.expiresAt.difference(serverDate.toUtc()),
     serverOffset: serverDate.toUtc().difference(deviceNow.toUtc()),
   );
 }

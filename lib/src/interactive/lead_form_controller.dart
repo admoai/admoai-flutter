@@ -41,7 +41,7 @@ class LeadFormController {
     required LeadFormHost host,
     required LeadFormSurface surface,
     required DateTime Function() clock,
-    required Duration Function() monotonic,
+    required Duration? Function() monotonic,
     required ValueListenable<bool> foreground,
     required String channel,
     required void Function(String) log,
@@ -77,7 +77,11 @@ class LeadFormController {
   final LeadFormHost _host;
   final LeadFormSurface _surface;
   final DateTime Function() _clock;
-  final Duration Function() _monotonic;
+  final Duration? Function() _monotonic;
+
+  // Measures how long a deadline ran in the foreground (no sleep happens
+  // then), independent of the expiry clock.
+  final Stopwatch _deadlineWatch = Stopwatch();
   final ValueListenable<bool> _foreground;
 
   /// The server's view of the form's time left, from the response's `Date`;
@@ -129,7 +133,6 @@ class LeadFormController {
   Set<String> _waitingFor = const <String>{};
   bool _waitingForVisible = false;
   Duration _deadlineLeft = Duration.zero;
-  Duration _deadlineResumedAt = Duration.zero;
 
   // The form became ready but the app did not show it within the bound; the
   // page is still alive, so retry() shows it again without a reload.
@@ -332,7 +335,10 @@ class LeadFormController {
     if (stamp == null) return !_clock().toUtc().isBefore(_descriptor.expiresAt);
     // Either clock may end it: the monotonic one ignores a device clock set
     // back; the corrected device clock keeps counting while the device sleeps.
-    return _monotonic() >= stamp.monotonic ||
+    final now = _monotonic();
+    final deadline = stamp.monotonic;
+    // Both readings from the boot clock, or none: never two time bases.
+    return (deadline != null && now != null && now >= deadline) ||
         !_clock()
             .toUtc()
             .add(stamp.serverOffset)
@@ -365,7 +371,9 @@ class LeadFormController {
   bool get _deadlineArmed => _waitingFor.isNotEmpty || _waitingForVisible;
 
   void _runDeadline() {
-    _deadlineResumedAt = _monotonic();
+    _deadlineWatch
+      ..reset()
+      ..start();
     _deadline = _timer(_deadlineLeft, _onDeadline);
   }
 
@@ -376,7 +384,8 @@ class LeadFormController {
     } else if (_deadline != null) {
       _deadline!.cancel();
       _deadline = null;
-      final left = _deadlineLeft - (_monotonic() - _deadlineResumedAt);
+      _deadlineWatch.stop();
+      final left = _deadlineLeft - _deadlineWatch.elapsed;
       _deadlineLeft = left.isNegative ? Duration.zero : left;
     }
   }
@@ -948,7 +957,7 @@ LeadFormController buildLeadFormController({
   required LeadFormHost host,
   LeadFormSurface? surface,
   DateTime Function()? clock,
-  Duration Function()? monotonic,
+  Duration? Function()? monotonic,
   ValueListenable<bool>? foreground,
   String? channel,
   void Function(String)? log,

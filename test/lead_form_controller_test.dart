@@ -1383,7 +1383,34 @@ void main() {
       final a = bootClockNow();
       await Future<void>.delayed(const Duration(milliseconds: 50));
       final b = bootClockNow();
-      expect(b - a, greaterThanOrEqualTo(const Duration(milliseconds: 40)));
+      // Readable on the test hosts (macOS and Linux).
+      expect(a, isNotNull);
+      expect(b! - a!, greaterThanOrEqualTo(const Duration(milliseconds: 40)));
+    });
+
+    test('without a readable boot clock the corrected device clock decides',
+        () async {
+      for (final receivedAt in <Duration?>[null, Duration.zero]) {
+        final experience = descriptor();
+        // The device clock is an hour ahead of the server.
+        final deviceNow = experience.expiresAt.add(const Duration(hours: 1));
+        stampLeadGenerationDeadline(experience,
+            serverDate:
+                experience.expiresAt.subtract(const Duration(minutes: 10)),
+            deviceNow: deviceNow,
+            receivedAt: receivedAt);
+        var now = deviceNow;
+        // The boot clock stamped (or not), then stopped answering.
+        final r = FakeRig(experience, fixtures, now,
+            clock: () => now, monotonic: () => null);
+        await r.controller.prepare();
+        r.say('bridge_ready');
+        r.say('prepared');
+        expect(r.state, isA<LeadFormPrepared>(), reason: '$receivedAt');
+        now = deviceNow.add(const Duration(minutes: 11));
+        await r.controller.open();
+        expect(r.state, isA<LeadFormExpired>(), reason: '$receivedAt');
+      }
     });
 
     test('a listener that expires a preparing form gets no view for it',
