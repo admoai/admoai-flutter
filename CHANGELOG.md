@@ -13,10 +13,11 @@
   - **Controller.** `AdMoai.createLeadFormController(creative, presentation:, host:)` returns a `LeadFormController`, or `null`; it never throws.
     - Methods: `prepare()` (optional prewarm), `open()`, `setVisible(bool)`, `retry()`, `handleBack()` (Android system Back), `dispose()`.
     - `state` is a `ValueListenable<LeadFormState>`: Idle, Preparing, Prepared, Activating, ReadyToShow, Visible, Submitting, Submitted(leadId, submittedAt), Failed(errorCode, retryable), Expired, Disposed.
-  - **Presentation and host.** `LeadFormView(controller:)` attaches the native view the controller owns, so a rebuild never reloads it. `FormPresentation` is `inline` or `fullScreen`. `LeadFormHost` receives `onRequestClose` and `onOpenExternalLink` (`ExternalLinkPurpose.privacyPolicy`, `.websiteCta`).
+  - **Presentation and host.** `LeadFormView(controller:)` attaches the native view the controller owns, so a rebuild never reloads it. `LeadFormPresentation` is `inline` or `fullScreen`. `LeadFormHost` receives `onRequestClose` and `onOpenExternalLink` (`LeadFormLinkPurpose.privacyPolicy`, `.websiteCta`).
   - **Prefill.** `lookUpValues` is called only after the viewer opened a form and it activated, only for the keys that form asks for, within 1.5 s. Blank, over-long and off-catalog values are dropped. Values are never logged or kept.
   - **Form events.** The SDK fires form open, form start and website click from the URLs the activation authorized: once per form instance, with three attempts (at once, then after 1 s and 2 s). The website click is fired only when its link was handed to the app. The SDK never fires the creative's click or impression.
   - **Lifecycle.**
+    - Handshake and visibility deadlines count foreground time only. A ready form the app does not show within 30 s fails retryably, and `retry()` shows it again. A refused answer to the step in flight ends the form with `bridge_error`.
     - Handshake deadlines from the contract pack: a page that does not answer in time fails with `temporary_failure` (retryable), and `retry()` loads it again.
     - A viewer's open survives retries, and `open()` after a retryable failure retries.
     - Expiry is judged by the server's clock (the response's `Date`) on a monotonic clock.
@@ -24,6 +25,7 @@
     - Forms are disposed on a user change, disable, a new provider, `disposeAllLeadForms()` and `AdMoai.dispose()`.
     - A controller dropped without `dispose()` releases its native view.
   - **Secure surface.**
+    - No camera, microphone, location, motion, file or JavaScript dialog prompt, and no long-press menu or link preview.
     - The form's own origin only, main frame only.
     - No popups and no file or content access.
     - A navigation away ends the form with `navigation_blocked`, on Android and iOS alike.

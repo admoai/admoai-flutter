@@ -1467,13 +1467,13 @@ class LeadAd extends StatefulWidget {
     super.key,
     required this.sdk,
     required this.creative,
-    this.presentation = FormPresentation.fullScreen,
+    this.presentation = LeadFormPresentation.fullScreen,
     required this.onFinished,
   });
 
   final AdMoai sdk;
   final Creative creative;
-  final FormPresentation presentation;
+  final LeadFormPresentation presentation;
 
   /// Called when this ad must leave the screen: the form closed, expired, failed
   /// for good, or the SDK closed it. Remove the ad or request a new one; never
@@ -1528,13 +1528,14 @@ class _LeadAdState extends State<LeadAd> implements LeadFormHost {
       return; // _onState already finished the ad
     }
     widget.sdk.fireClick(widget.creative.tracking); // once per tap; the SDK never does
-    if (widget.presentation == FormPresentation.inline) {
+    if (widget.presentation == LeadFormPresentation.inline) {
       setState(() => _formShown = true);
     } else {
       _routeOpen = true;
       unawaited(Navigator.of(context)
           .push(MaterialPageRoute<void>(
-              builder: (_) => LeadFormScreen(controller: controller)))
+              builder: (_) =>
+                  LeadFormScreen(controller: controller, onClose: _finish)))
           .then((_) {
         // Popped by the form's close button, the system back or a swipe.
         _routeOpen = false;
@@ -1552,7 +1553,7 @@ class _LeadAdState extends State<LeadAd> implements LeadFormHost {
   // outside the form, exactly as given.
   @override
   void onOpenExternalLink(
-      LeadFormController controller, ExternalLinkPurpose purpose, Uri url) {
+      LeadFormController controller, LeadFormLinkPurpose purpose, Uri url) {
     unawaited(launchUrl(url, mode: LaunchMode.externalApplication));
   }
 
@@ -1596,29 +1597,39 @@ class _LeadAdState extends State<LeadAd> implements LeadFormHost {
               : null,
         ),
         if (_formShown && controller != null)
-          SizedBox(height: 480, child: LeadFormFrame(controller: controller)),
+          SizedBox(
+              height: 480,
+              child: LeadFormFrame(controller: controller, onClose: _finish)),
       ]),
     );
   }
 }
 
-/// 5. Full screen: a route with the form. The form draws its own close button.
+/// 5. Full screen: a route with the form. Once visible, the form draws its own
+/// close button; until then, your loading UI offers Close.
 class LeadFormScreen extends StatelessWidget {
-  const LeadFormScreen({super.key, required this.controller});
+  const LeadFormScreen(
+      {super.key, required this.controller, required this.onClose});
   final LeadFormController controller;
+  final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context) => Scaffold(
         // The Scaffold resizes for the keyboard; SafeArea keeps the notch clear.
-        body: SafeArea(child: LeadFormFrame(controller: controller)),
+        body: SafeArea(
+            child: LeadFormFrame(controller: controller, onClose: onClose)),
       );
 }
 
-/// 6. The form view with your own loading UI on top until the form is visible,
-/// and a retry for a retryable failure. Tells the controller when it is on screen.
+/// 6. The form view, always mounted, with your own loading UI laid over it
+/// until the form is visible (never hide the view itself), a retry for a
+/// retryable failure, and Close in every state. Tells the controller when it
+/// is on screen.
 class LeadFormFrame extends StatefulWidget {
-  const LeadFormFrame({super.key, required this.controller});
+  const LeadFormFrame(
+      {super.key, required this.controller, required this.onClose});
   final LeadFormController controller;
+  final VoidCallback onClose;
 
   @override
   State<LeadFormFrame> createState() => _LeadFormFrameState();
@@ -1653,17 +1664,27 @@ class _LeadFormFrameState extends State<LeadFormFrame> {
             LeadFormFailed(retryable: true) => ColoredBox(
                 color: Theme.of(context).colorScheme.surface,
                 child: Center(
-                  child: TextButton(
-                    onPressed: () => unawaited(widget.controller.retry()),
-                    child: const Text('Try again'),
-                  ),
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    TextButton(
+                      onPressed: () => unawaited(widget.controller.retry()),
+                      child: const Text('Try again'),
+                    ),
+                    TextButton(
+                        onPressed: widget.onClose, child: const Text('Close')),
+                  ]),
                 ),
               ),
             // Idle, Preparing, Prepared, Activating, ReadyToShow; Expired,
             // Disposed and final failures close the form through _onState.
             _ => ColoredBox(
                 color: Theme.of(context).colorScheme.surface,
-                child: const Center(child: CircularProgressIndicator()),
+                child: Center(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    const CircularProgressIndicator(),
+                    TextButton(
+                        onPressed: widget.onClose, child: const Text('Close')),
+                  ]),
+                ),
               ),
           },
         ),
@@ -1796,8 +1817,12 @@ On the viewer's tap, in this order:
 1. Call `controller.open()` and **then read `controller.state.value`**. The state is up to date when `open()` returns.
 2. If the state is `LeadFormExpired`, `LeadFormDisposed`, or a `LeadFormFailed` with `retryable == false`, nothing will open. Remove the ad or request a new one, and **do not fire the click**.
 3. Otherwise fire the creative's click once: `sdk.fireClick(creative.tracking)`. The SDK never fires it.
-4. Show `LeadFormView(controller: controller)` (inline, or in a route), and **show your own loading UI until the state is `LeadFormVisible`**. The form needs a moment to activate and prefill.
-5. Call `controller.setVisible(true)` once the view is on screen, and `setVisible(false)` when it is not: the card collapsed, another route on top, the app in the background.
+4. Show `LeadFormView(controller: controller)` right after the tap (inline, or in a route), and **lay your own loading UI over it until the state is `LeadFormVisible`**. The form needs a moment to activate and prefill.
+   - **Never hide the form's view while it loads**, and never wait for a state before mounting it: the view must be on screen, under your loading UI.
+   - **Your loading UI always offers Close.** Before the form is visible it draws no close button of its own.
+5. Call `controller.setVisible(true)` as soon as the screen with the view is on screen, even while your loading UI covers it, and `setVisible(false)` when it is not: the card collapsed, another route on top, the app in the background.
+   - The SDK tells the form it is visible only once the form is ready, so a ready form goes `LeadFormVisible` at once.
+   - A form that is ready but not shown within 30 seconds of foreground time fails with `temporary_failure`, retryable. `retry()` shows it again without loading it again.
    - **Visibility is yours to report on Flutter and Android.** The iOS SDK reports it by itself.
    - Form Open is counted only on real visibility. Without `setVisible(true)` the form stays hidden and nothing is counted.
 
@@ -1825,11 +1850,11 @@ tells you when you missed one.
 |---|---|---|
 | `LeadFormIdle` | The creative | Nothing; `open()` on tap. A third prewarm waits here |
 | `LeadFormPreparing`, `LeadFormPrepared` | The creative, or your loading UI after a tap | Nothing |
-| `LeadFormActivating`, `LeadFormReadyToShow` | Your loading UI | Keep `setVisible(true)` while the view is on screen |
+| `LeadFormActivating`, `LeadFormReadyToShow` | Your loading UI, over the form's view | Keep `setVisible(true)` while the view is on screen; offer Close |
 | `LeadFormVisible` | The form | Remove your loading UI |
 | `LeadFormSubmitting` | The form, sending | Do not close the form (hide your own close control) |
 | `LeadFormSubmitted` (`leadId`, `submittedAt`) | The form's confirmation | Nothing; the website link may arrive (step 8) |
-| `LeadFormFailed(errorCode, retryable: true)` | Your "Try again" | Offer `controller.retry()`; a tap (`open()`) retries too |
+| `LeadFormFailed(errorCode, retryable: true)` | Your "Try again" and Close, over the form's view | Offer `controller.retry()` and Close; a tap (`open()`) retries too |
 | `LeadFormFailed(errorCode, retryable: false)` | Nothing from this ad | Close the form, remove the ad or request a new one |
 | `LeadFormExpired` | Nothing from this ad | Close the form, request a new ad |
 | `LeadFormDisposed` | Nothing from this ad | The form ended (you disposed it, or the SDK did on a user change). Close it, remove the ad |
@@ -1846,6 +1871,7 @@ told and does nothing.
 | After a submission, the confirmation's close | `onRequestClose` | Close and `dispose()` |
 | System back (Android). `LeadFormView` hands it to the form, which goes back one stage, or asks to close on its first stage and on Confirmation | `onRequestClose` only when the form asks | Close and `dispose()` on `onRequestClose`; never on back itself |
 | A back swipe or back gesture that pops your route (iOS edge swipe, Android predictive back) | Nothing: your route's `push(...)` future completes | `dispose()` |
+| Your loading UI's Close, before the form is visible (full screen and inline) | n/a | `setVisible(false)`, remove the view, `dispose()` |
 | Your own close control (inline cards draw their own) | n/a | `setVisible(false)`, remove the view, `dispose()`. Not while `LeadFormSubmitting` |
 | The SDK closes it: `setUserConfig` with another user id, `disableInteractiveExperiences()`, a new provider, `disposeAllLeadForms()`, `sdk.dispose()` | `state` becomes `LeadFormDisposed` | Remove the view and the ad |
 | A final failure or the deadline | `state` becomes `LeadFormFailed(retryable: false)` or `LeadFormExpired` | Remove the view and the ad |
@@ -1862,7 +1888,7 @@ have it hidden and after `dispose()`; the press is then yours. Your own back con
 
 `LeadFormHost.onOpenExternalLink(controller, purpose, url)` asks your app to open a link:
 
-| `ExternalLinkPurpose` | When | |
+| `LeadFormLinkPurpose` | When | |
 |---|---|---|
 | `privacyPolicy` | Any time the form is visible | The advertiser's privacy policy |
 | `websiteCta` | Only after the viewer submitted the form, in this same session | The advertiser's website |
@@ -1897,13 +1923,13 @@ from the code**, and never show the code to the viewer.
 
 | `errorCode` | Retryable | Meaning |
 |---|---|---|
-| `temporary_failure` | yes | The form page could not load or answer in time: a 5xx, 408 or 429 answer, no network, or a handshake deadline missed. `retry()` loads it again |
+| `temporary_failure` | yes | The form page could not load or answer in time: a 5xx, 408 or 429 answer, no network, or a handshake deadline missed (deadlines count only the time your app is in the foreground). `retry()` loads it again. Also a ready form your app did not show within 30 seconds; then `retry()` shows it again |
 | `rate_limited` | yes | The form service is busy. `retry()` |
 | `renderer_gone` | yes before the form activated, no after | The system stopped the form's web content |
 | `form_not_available` | no | The form's page answered 404 or another 4xx, or the form is no longer served |
 | `navigation_blocked` | no | The page tried to leave the form, so the SDK ended it. Same on Android and iOS |
-| `reloaded` | no | The form's page reloaded after it activated; what the viewer typed is gone |
-| `bridge_error` | no | The page speaks a bridge version this SDK does not know, or a message could not be sent |
+| `reloaded` | no | Android only: the form's page reloaded after it activated, so what the viewer typed is gone. On iOS a reload is a refused navigation, `navigation_blocked` |
+| `bridge_error` | no | The page speaks a bridge version this SDK does not know, answered a step with a message the SDK refuses, or a message could not be sent |
 | `surface_unavailable` | no | The device could not create the form's web view |
 | `unauthorized`, `revoked` | no | The form's preparation was refused or withdrawn |
 
@@ -1936,6 +1962,8 @@ Journey rules (see [Journey Ads](#journey-ads)):
 - **What the secure surface guarantees.**
   - Only the form's own address loads, and only its own origin can talk to your app.
   - No popups, no navigation away, and no file or content access.
+  - No prompt can come from the form: camera, microphone, location, motion and file requests are refused, JavaScript dialogs are answered without any UI, and there is no long-press menu or link preview.
+  - Waiting times count only while your app is in the foreground: a viewer who switches apps while the form loads does not come back to a failure. The 15-minute deadline is the server's and keeps running.
   - On iOS, no website data is kept; on Android it has its own profile where the device supports one.
   - The SDK never logs the preparation token, a value or a tracking URL.
 
@@ -1970,6 +1998,8 @@ Do not:
 - Send values in the request, or call a server in `lookUpValues`.
 - Fire the click before `open()`, fire it twice, or fire form events yourself.
 - Close the form while `LeadFormSubmitting`.
+- Hide the form's view while it loads, or wait for a state before mounting it: lay your loading UI over it.
+- Leave any state without a Close: loading and retryable failures need yours.
 - Re-open a creative after its form closed.
 - Branch on `errorCode` instead of `retryable`.
 - Put the form's URL in a browser.
