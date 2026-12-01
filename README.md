@@ -1554,7 +1554,9 @@ class _LeadAdState extends State<LeadAd> implements LeadFormHost {
               builder: (_) =>
                   LeadFormScreen(controller: controller, onClose: _finish)))
           .then((_) {
-        // Popped by the form's close button, the system back or a swipe.
+        // Popped by the form's close button, the system back or a swipe. A route
+        // that belonged to a replaced controller leaves the new one alone.
+        if (!identical(_controller, controller)) return;
         _routeOpen = false;
         _finish();
       }));
