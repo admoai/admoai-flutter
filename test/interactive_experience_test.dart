@@ -184,6 +184,13 @@ void main() {
     expect(bodyOf(t.sent.single).containsKey('interactiveExperience'), isFalse);
   });
 
+  scenario('The app can read back whether it opted in', () async {
+    final t = build(provider: _Provider({StandardAttributeKey.email}));
+    expect(t.sdk.interactiveExperiencesEnabled, isTrue);
+    t.sdk.disableInteractiveExperiences();
+    expect(t.sdk.interactiveExperiencesEnabled, isFalse);
+  });
+
   scenario(
       'A device that cannot host the form does not advertise Lead Generation',
       () async {
@@ -248,6 +255,7 @@ void main() {
         ..['launchUrl'] = 'http://api.tenant.example.invalid/x',
       'unparsable expiresAt': descriptor()..['expiresAt'] = 'tomorrow',
       'prefill not a list': descriptor()..['prefillAttributeKeys'] = 'email',
+      'off-contract formInstanceId': descriptor()..['formInstanceId'] = 'abc',
     };
     for (final entry in cases.entries) {
       final creatives = await decode(responseWith([

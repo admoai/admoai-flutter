@@ -233,6 +233,8 @@ void main() {
     }
     await form.send('navigate');
     await form.quiet();
+    // Refused and reported on both platforms: the controller ends the form.
+    expect(form.failed, isTrue);
     // Still the same document: it answers, over a bridge only the form's origin has.
     await form.send('still-here');
     await form.waitFor(3);
@@ -267,7 +269,8 @@ void main() {
       expect(requests.where((r) => r.contains('other.appassets.example')),
           isEmpty);
     } else {
-      // iOS cancels the navigation: the same document still answers.
+      // iOS cancels the navigation and reports it: the controller ends the form.
+      expect(form.failed, isTrue);
       await form.send('still-here');
       await form.waitFor(2);
       expect(form.received.last, 'echo:still-here');

@@ -204,6 +204,7 @@ class FakeRig extends FakePage {
     DateTime now, {
     FormPresentation presentation = FormPresentation.inline,
     DateTime Function()? clock,
+    Duration Function()? monotonic,
     LeadFormValueProvider? provider,
     void Function(String)? fireTracking,
     LeadFormRegistry? registry,
@@ -215,6 +216,7 @@ class FakeRig extends FakePage {
       host: host,
       surface: surface,
       clock: clock ?? () => now,
+      monotonic: monotonic,
       log: logs.add,
       valueProvider: provider ?? NoPrefill(),
       fireTracking: fireTracking ?? fired.add,

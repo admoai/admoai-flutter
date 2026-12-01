@@ -5,6 +5,11 @@ const String bridgeMessagesJson = r'''{
   "maxMessageBytes": 16384,
   "maxHiddenPreparedForms": 2,
   "prefillLookupTimeoutMs": 1500,
+  "bridgeReadyTimeoutMs": 20000,
+  "preparedTimeoutMs": 30000,
+  "activatedTimeoutMs": 30000,
+  "prefillAppliedTimeoutMs": 5000,
+  "handshakeTimeoutErrorCode": "temporary_failure",
   "envelope": {
     "type": {
       "type": "string"

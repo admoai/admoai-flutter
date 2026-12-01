@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
@@ -39,6 +40,7 @@ class LeadFormController {
     required LeadFormHost host,
     required LeadFormSurface surface,
     required DateTime Function() clock,
+    required Duration Function() monotonic,
     required String channel,
     required void Function(String) log,
     required LeadFormValueProvider valueProvider,
@@ -55,6 +57,8 @@ class LeadFormController {
         _host = host,
         _surface = surface,
         _clock = clock,
+        _monotonic = monotonic,
+        _monotonicDeadline = leadGenerationMonotonicDeadline(descriptor),
         _channel = channel,
         _log = log,
         _launch = leadGenerationLaunch(descriptor),
@@ -70,6 +74,11 @@ class LeadFormController {
   final LeadFormHost _host;
   final LeadFormSurface _surface;
   final DateTime Function() _clock;
+  final Duration Function() _monotonic;
+
+  /// When the form expires on the monotonic clock, from the server's `Date`;
+  /// null when the response gave none (then [_clock] judges `expiresAt`).
+  final Duration? _monotonicDeadline;
   final String _channel;
   final void Function(String) _log;
   final ({Uri launchUrl, String preparationToken}) _launch;
@@ -101,7 +110,13 @@ class LeadFormController {
   bool _loadFailed = false;
   bool _disposed = false;
   bool _everVisible = false;
+  // True once this controller handed the advertiser's website link to the
+  // host: only then is the website click reported.
+  bool _websiteLinkHanded = false;
   Map<String, Object?>? _activation;
+
+  // The handshake step the page must answer before its deadline, if any.
+  Timer? _deadline;
 
   // What the activation asked for and authorized. Never holds a value the app
   // answered: the answer goes straight into the prefill message.
@@ -127,29 +142,42 @@ class LeadFormController {
   /// repeat: a second call while preparing or prepared does nothing.
   ///
   /// When as many forms as the contract allows are already loaded and hidden,
-  /// this one stays idle (it does not load yet); [open] loads it anyway.
+  /// this one waits, still [LeadFormIdle], and starts loading by itself as soon
+  /// as one of them is shown, fails or is disposed; [open] loads it at once.
   Future<void> prepare() => _prepare(force: false);
 
   Future<void> _prepare({required bool force}) async {
     if (_disposed || _state.value is! LeadFormIdle) return;
     if (_expired()) {
-      _set(const LeadFormExpired());
+      _expire();
       return;
     }
-    if (!force && _registry?.mayPrepare(this) == false) return;
+    if (!force && _registry?.mayPrepare(this) == false) {
+      // Queued: it starts by itself when a hidden place frees.
+      _registry?.queue(this);
+      return;
+    }
     _set(const LeadFormPreparing());
     await _createSurface();
   }
 
   /// Opens the form: activates it as soon as it is prepared. Safe to repeat.
+  ///
+  /// The state is up to date when this returns synchronously: read it right
+  /// after the call. [LeadFormExpired], [LeadFormDisposed] or a
+  /// [LeadFormFailed] that is not retryable means nothing opens, so do not fire
+  /// the creative's click. After a retryable failure this retries, and the form
+  /// opens once it is prepared.
   Future<void> open() async {
     if (_disposed) return;
     final s = _state.value;
+    final retryable = s is LeadFormFailed && s.retryable;
     if ((s is LeadFormIdle ||
             s is LeadFormPreparing ||
-            s is LeadFormPrepared) &&
+            s is LeadFormPrepared ||
+            retryable) &&
         _expired()) {
-      _set(const LeadFormExpired());
+      _expire();
       return;
     }
     switch (s) {
@@ -160,6 +188,10 @@ class LeadFormController {
         _pendingOpen = true;
       case LeadFormPrepared():
         _activate();
+      case LeadFormFailed(retryable: true):
+        // The viewer's tap: retry, and open once the form is prepared again.
+        _pendingOpen = true;
+        await retry();
       default:
         break;
     }
@@ -203,18 +235,25 @@ class LeadFormController {
           _state.value is LeadFormSubmitted);
 
   /// Retries after a failure that reported `retryable`. Does nothing in any
-  /// other state. Never reloads a page that loaded: it asks the form to prepare
-  /// or activate again.
+  /// other state. A page that failed to load, stopped, or missed a handshake
+  /// deadline is loaded again in a fresh view with the same identity; a page
+  /// that answered with a retryable error is asked to prepare or activate
+  /// again. A viewer's open survives the retry.
   Future<void> retry() async {
     if (_disposed) return;
     final failed = _state.value;
     if (failed is! LeadFormFailed || !failed.retryable) return;
+    if (_expired()) {
+      _expire();
+      return;
+    }
     if (_loadFailed) {
       await _restartAfterLoadFailure();
     } else if (_activateSent) {
       _activate();
     } else if (_send('retry_prepare')) {
       _set(const LeadFormPreparing());
+      _arm(_contract.preparedTimeoutMs);
     }
   }
 
@@ -225,6 +264,7 @@ class LeadFormController {
     if (_disposed) return;
     _disposed = true;
     _endLookup();
+    _clearDeadline();
     _requested = const <StandardAttributeKey>{};
     _authorizedEvents = const <String, String>{};
     _registry?.remove(this);
@@ -258,7 +298,52 @@ class LeadFormController {
   String toString() => 'LeadFormController(formInstanceId: $formInstanceId, '
       'presentation: ${presentation.name}, state: ${_state.value})';
 
-  bool _expired() => !_clock().toUtc().isBefore(_descriptor.expiresAt);
+  bool _expired() {
+    final deadline = _monotonicDeadline;
+    if (deadline != null) return _monotonic() >= deadline;
+    return !_clock().toUtc().isBefore(_descriptor.expiresAt);
+  }
+
+  /// The preparation passed its deadline: the page holds a token that can no
+  /// longer activate, so it is destroyed and its hidden place freed.
+  void _expire() {
+    _pendingOpen = false;
+    _endLookup();
+    _clearDeadline();
+    _set(const LeadFormExpired());
+    unawaited(_destroySurface());
+  }
+
+  /// Starts the deadline of the handshake step the page must answer now.
+  void _arm(int ms) {
+    _deadline?.cancel();
+    _deadline = _timer(Duration(milliseconds: ms), _onDeadline);
+  }
+
+  void _clearDeadline() {
+    _deadline?.cancel();
+    _deadline = null;
+  }
+
+  /// The page did not answer a handshake step in time. Nothing on it can be
+  /// trusted to arrive, so the view is destroyed; a retry loads the form again
+  /// and a viewer's open survives.
+  void _onDeadline() {
+    _deadline = null;
+    if (_disposed || _ended) return;
+    if (_state.value is LeadFormActivating) _pendingOpen = true;
+    final code = _contract.handshakeTimeoutErrorCode;
+    final retryable = !_contract.finalErrorKeys.contains(code);
+    _log('Lead form handshake deadline passed ($code)');
+    _endLookup();
+    if (!retryable) {
+      _failTerminal(code);
+      return;
+    }
+    _loadFailed = true;
+    _set(LeadFormFailed(code, true));
+    unawaited(_destroySurface());
+  }
 
   void _set(LeadFormState next) {
     // Disposed is final: a listener may dispose the form while it publishes,
@@ -296,14 +381,16 @@ class LeadFormController {
     _surfaceStarted = true;
     _surfaceDestroyed = false;
     _events ??= _surface.events.listen(_onSurfaceEvent);
+    _arm(_contract.bridgeReadyTimeoutMs);
     try {
       await _surface.create(_id, _launchUrlWithIdentity());
     } catch (e) {
       if (_disposed) return;
       _log('Lead form surface not created (${e.runtimeType})');
-      _failTerminal('surface_error');
+      _failTerminal('surface_unavailable');
       return;
     }
+    _surfaceFinalizer.attach(this, (surface: _surface, id: _id), detach: this);
     if (_disposed || _surfaceDestroyed) {
       // Disposed (or failed) while the view was being created: do not leak it.
       unawaited(_surface.destroy(_id).then((_) {}, onError: (Object _) {}));
@@ -316,6 +403,9 @@ class LeadFormController {
     if (!_surfaceStarted || _surfaceDestroyed) return;
     _surfaceDestroyed = true;
     _surfaceReady.value = false;
+    _surfaceFinalizer.detach(this);
+    // A destroyed view no longer holds a hidden place.
+    _registry?.placeFreed();
     try {
       await _surface.destroy(_id);
     } catch (_) {
@@ -339,6 +429,7 @@ class LeadFormController {
     _visibleOnWire = false;
     _syncBackHandled();
     _activation = null;
+    _websiteLinkHanded = false;
     _endLookup();
     _set(const LeadFormPreparing());
     await _createSurface();
@@ -346,6 +437,8 @@ class LeadFormController {
 
   void _failTerminal(String code) {
     if (_disposed) return;
+    _clearDeadline();
+    _pendingOpen = false;
     _set(LeadFormFailed(code, false));
     unawaited(_destroySurface());
   }
@@ -361,7 +454,10 @@ class LeadFormController {
           _failTerminal('renderer_gone');
         } else {
           // Before the form opened nothing is lost: retry() recreates the view
-          // and loads the form again, as after a load failure.
+          // and loads the form again, as after a load failure. A viewer who had
+          // already tapped still gets the form once it is prepared again.
+          if (_state.value is LeadFormActivating) _pendingOpen = true;
+          _clearDeadline();
           _loadFailed = true;
           _set(const LeadFormFailed('renderer_gone', true));
           unawaited(_destroySurface());
@@ -393,6 +489,8 @@ class LeadFormController {
       _failTerminal('form_not_available');
       return;
     }
+    _clearDeadline();
+    if (_state.value is LeadFormActivating) _pendingOpen = true;
     _loadFailed = true;
     _set(const LeadFormFailed('temporary_failure', true));
   }
@@ -402,12 +500,28 @@ class LeadFormController {
     switch (received) {
       case BridgeRefused(:final reason):
         _log('Lead form message refused: ${reason.name}');
+        // A page whose bridge_ready the SDK refuses (an unknown bridge version
+        // or an invalid payload) can never be driven: end the form now rather
+        // than wait for a deadline.
+        if (reason != BridgeRefusal.afterDispose && _isBridgeReady(text)) {
+          _failTerminal('bridge_error');
+        }
       case BridgeMessage(:final type, :final payload):
         try {
           _handle(type, payload);
         } catch (e) {
           _log('Lead form message handler failed (${e.runtimeType})');
         }
+    }
+  }
+
+  /// Whether [text] claims to be a `bridge_ready`. Reads only the type.
+  static bool _isBridgeReady(String text) {
+    try {
+      final root = jsonDecode(text);
+      return root is Map && root['type'] == 'bridge_ready';
+    } catch (_) {
+      return false;
     }
   }
 
@@ -453,6 +567,7 @@ class LeadFormController {
       _state.value is LeadFormVisible || _state.value is LeadFormSubmitting;
 
   void _onBridgeReady() {
+    _clearDeadline();
     if (_activatedReceived) {
       _failTerminal('reloaded');
       return;
@@ -468,11 +583,24 @@ class LeadFormController {
       'preparationToken': _launch.preparationToken,
       'presentation': presentation.wireName,
     });
-    if (!sent) _failTerminal('bridge_error');
+    if (!sent) {
+      _failTerminal('bridge_error');
+      return;
+    }
+    _arm(_contract.preparedTimeoutMs);
+  }
+
+  /// A retryable failure the page itself recovered from (its own retry): the
+  /// view is still the one that answered, so the flow simply continues.
+  bool get _pageRecovering {
+    final s = _state.value;
+    return s is LeadFormFailed && s.retryable && !_loadFailed;
   }
 
   void _onPrepared() {
-    if (_state.value is! LeadFormPreparing) return;
+    final recovering = _pageRecovering && !_activateSent;
+    if (_state.value is! LeadFormPreparing && !recovering) return;
+    _clearDeadline();
     // Clear the pending open before listeners run: one that calls open() on
     // Prepared activates once, and so do we only if it did not.
     final openWasPending = _pendingOpen;
@@ -487,17 +615,22 @@ class LeadFormController {
     // The one boundary every activation passes: a form past its deadline is
     // never activated, whatever path got here.
     if (_expired()) {
-      _set(const LeadFormExpired());
+      _expire();
       return;
     }
     if (_send('activate')) {
       _activateSent = true;
+      _pendingOpen = false;
       _set(const LeadFormActivating());
+      _arm(_contract.activatedTimeoutMs);
     }
   }
 
   void _onActivated(Map<String, Object?> payload) {
-    if (_state.value is! LeadFormActivating) return;
+    final recovering = _pageRecovering && _activateSent;
+    if (_state.value is! LeadFormActivating && !recovering) return;
+    _clearDeadline();
+    if (recovering) _set(const LeadFormActivating());
     _activatedReceived = true;
     _activation = payload;
     _requested = {
@@ -562,8 +695,9 @@ class LeadFormController {
       _log('Lead Generation prefill dropped: ${e.runtimeType}');
       accepted = const <String, String>{};
     }
-    if (!_send('prefill', {'values': accepted}) &&
-        !_disposed &&
+    if (_send('prefill', {'values': accepted})) {
+      _arm(_contract.prefillAppliedTimeoutMs);
+    } else if (!_disposed &&
         !_surfaceDestroyed &&
         _state.value is LeadFormActivating) {
       // The form waits for a prefill that will never come: fail closed.
@@ -577,7 +711,14 @@ class LeadFormController {
   void _onEvent(Map<String, Object?> payload) {
     final name = payload['name'] as String;
     final url = _authorizedEvents[name];
-    if (url == null || !_fired.add(name)) return;
+    if (url == null) return;
+    if (name == 'website_cta_click' && !_websiteLinkHanded) {
+      // The page reports a website click this controller never handed to the
+      // app (no `submitted` seen): the viewer went nowhere, so nothing counts.
+      _log('Lead form website click not reported: no link was handed');
+      return;
+    }
+    if (!_fired.add(name)) return;
     try {
       _fireTracking(url);
     } catch (e) {
@@ -587,6 +728,7 @@ class LeadFormController {
 
   void _onPrefillApplied() {
     if (_state.value is! LeadFormActivating) return;
+    _clearDeadline();
     _set(const LeadFormReadyToShow());
     // A listener on ReadyToShow may already have shown the form (and sent
     // became_visible) or disposed it.
@@ -600,8 +742,11 @@ class LeadFormController {
   void _becomeVisible() {
     if (_send('became_visible')) {
       _visibleOnWire = true;
+      final first = !_everVisible;
       _everVisible = true;
       _set(const LeadFormVisible());
+      // A shown form no longer holds a hidden place.
+      if (first) _registry?.placeFreed();
     }
   }
 
@@ -614,9 +759,14 @@ class LeadFormController {
   }
 
   void _onPrepareFailed(Map<String, Object?> payload) {
+    // Only an answer to a step in flight: a page cannot fail a form that is
+    // already shown.
+    final s = _state.value;
+    if (s is! LeadFormPreparing && s is! LeadFormActivating) return;
+    _clearDeadline();
     final code = payload['errorCode'] as String;
     if (code == 'expired') {
-      _set(const LeadFormExpired());
+      _expire();
       return;
     }
     // A code the contract marks final is never retryable, whatever the page
@@ -627,11 +777,13 @@ class LeadFormController {
   }
 
   void _onFatal(String code) {
+    _clearDeadline();
+    _pendingOpen = false;
     if (code == 'expired') {
-      _set(const LeadFormExpired());
-    } else {
-      _set(LeadFormFailed(code, false));
+      _expire();
+      return;
     }
+    _set(LeadFormFailed(code, false));
     unawaited(_destroySurface());
   }
 
@@ -642,8 +794,12 @@ class LeadFormController {
     }
     final url = Uri.tryParse(payload['url'] as String);
     if (purpose == null || url == null) return;
-    if (purpose == ExternalLinkPurpose.websiteCta && !_submittedReceived) {
-      return;
+    if (purpose == ExternalLinkPurpose.websiteCta) {
+      if (!_submittedReceived) {
+        _log('Lead form website link refused: no submission in this session');
+        return;
+      }
+      _websiteLinkHanded = true;
     }
     _host.onOpenExternalLink(this, purpose, url);
   }
@@ -676,6 +832,7 @@ LeadFormController buildLeadFormController({
   required LeadFormHost host,
   LeadFormSurface? surface,
   DateTime Function()? clock,
+  Duration Function()? monotonic,
   String? channel,
   void Function(String)? log,
   required LeadFormValueProvider valueProvider,
@@ -690,6 +847,7 @@ LeadFormController buildLeadFormController({
       host: host,
       surface: surface ?? LeadFormSurface.platform,
       clock: clock ?? DateTime.now,
+      monotonic: monotonic ?? leadGenerationMonotonicNow,
       channel: channel ?? mintBridgeChannel(),
       log: log ?? (_) {},
       valueProvider: valueProvider,
@@ -698,6 +856,20 @@ LeadFormController buildLeadFormController({
       contract: contract ?? BridgeContract.shipped,
       timer: timer ?? Timer.new,
     );
+
+/// Destroys the native view of a controller the app dropped without disposing
+/// it, so a forgotten form never keeps a web view alive.
+final Finalizer<({LeadFormSurface surface, String id})> _surfaceFinalizer =
+    Finalizer((s) => s.surface.destroy(s.id).then((_) {}, onError: (_) {}));
+
+/// SDK-internal: starts a prepare that waited for a hidden place. Does nothing
+/// unless [controller] is still idle.
+Future<void> leadFormStartQueued(LeadFormController controller) =>
+    controller._prepare(force: false);
+
+/// SDK-internal: whether [controller] is idle and waiting for a hidden place.
+bool leadFormIsIdle(LeadFormController controller) =>
+    !controller._disposed && controller._state.value is LeadFormIdle;
 
 /// SDK-internal: the id of the native view [controller] owns.
 String leadFormSurfaceId(LeadFormController controller) => controller._id;

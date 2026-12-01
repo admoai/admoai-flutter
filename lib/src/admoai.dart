@@ -12,6 +12,7 @@ import 'models/decision_request.dart';
 import 'models/decision_response.dart';
 import 'models/decision_request_builder.dart';
 import 'interactive/form_presentation.dart';
+import 'interactive/lead_form_beacon.dart';
 import 'interactive/lead_form_controller.dart';
 import 'interactive/lead_form_host.dart';
 import 'interactive/lead_form_registry.dart';
@@ -328,8 +329,36 @@ class AdMoai {
     _warnIfAudienceWithoutApiVersion(toSend);
     _warnIfInteractiveExperienceWithoutApiVersion();
     await _awaitSurfaceCheck();
-    return _client.requestDecision(toSend,
+    final response = await _client.requestDecision(toSend,
         interactiveExperience: _interactiveExperienceCapability());
+    _stampLeadGenerationDeadlines(response);
+    return response;
+  }
+
+  /// Gives every Lead Generation form in [response] a deadline that the device's
+  /// wall clock cannot move: its time left by the server's `Date`, counted on a
+  /// monotonic clock from now. Without a usable `Date` the form keeps its
+  /// `expiresAt`, judged against the device clock.
+  static void _stampLeadGenerationDeadlines(
+      APIResponse<DecisionResponse> response) {
+    final receivedAt = leadGenerationMonotonicNow();
+    final DateTime serverDate;
+    try {
+      final raw = response.response.headers['date'];
+      if (raw == null) return;
+      serverDate = io.HttpDate.parse(raw);
+    } catch (_) {
+      return;
+    }
+    for (final decision in response.body.data ?? const <Decision>[]) {
+      for (final creative in decision.creatives ?? const <Creative>[]) {
+        final experience = creative.interactiveExperience;
+        if (experience is LeadGenerationExperience) {
+          stampLeadGenerationDeadline(experience,
+              serverDate: serverDate, receivedAt: receivedAt);
+        }
+      }
+    }
   }
 
   /// Joins the native read in flight, or starts one. The result is written
@@ -437,6 +466,11 @@ class AdMoai {
     unawaited(_awaitSurfaceCheck());
   }
 
+  /// Whether the app opted in with [enableInteractiveExperiences] and has not
+  /// withdrawn it. Requests advertise Lead Generation only when this is true
+  /// and the device can host the form.
+  bool get interactiveExperiencesEnabled => _leadFormValueProvider != null;
+
   /// The next request carries no `interactiveExperience`.
   ///
   /// Every Lead Generation form is disposed.
@@ -501,18 +535,27 @@ class AdMoai {
     if (provider == null || !_canHostInteractiveExperience) return null;
     final experience = creative.interactiveExperience;
     if (experience is! LeadGenerationExperience) return null;
-    final controller = buildLeadFormController(
-      descriptor: experience,
-      presentation: presentation,
-      host: host,
-      log: config.logger.fine,
-      valueProvider: provider,
-      fireTracking: fireTracking,
-      registry: _leadForms,
-      surface: leadFormSurfaceFactoryForTesting?.call(),
-    );
-    _leadForms.register(controller);
-    return controller;
+    try {
+      final controller = buildLeadFormController(
+        descriptor: experience,
+        presentation: presentation,
+        host: host,
+        log: config.logger.fine,
+        valueProvider: provider,
+        fireTracking: _fireFormEvent,
+        registry: _leadForms,
+        surface: leadFormSurfaceFactoryForTesting?.call(),
+      );
+      _leadForms.register(controller);
+      return controller;
+    } catch (e) {
+      // Never into the app: a form that cannot be built is not offered.
+      config.logger.warning(
+        'Lead form controller not created (${e.runtimeType}); '
+        'render the creative as an ordinary ad',
+      );
+      return null;
+    }
   }
 
   /// The request extension for an opted-in app, or `null` (field omitted). Reads
@@ -571,6 +614,46 @@ class AdMoai {
       return;
     }
     final uri = Uri.parse(url);
+    unawaited(() async {
+      try {
+        await _sendBeacon(uri);
+      } catch (error) {
+        // PII-safe: log the error TYPE only, never the object. `http`'s ClientException
+        // stringifies as "ClientException: <message>, uri=<uri>", so interpolating `$error`
+        // wrote the full tracking URL — including the opaque `?e=` token that encodes the
+        // serve-time context — into the publisher's logs. That contradicted the redacted-reason
+        // guard a few lines above, and it fired routinely rather than rarely: any connection
+        // refusal or TLS failure takes this path.
+        config.logger.warning(
+          'Tracking request failed (${error.runtimeType}); URL withheld',
+        );
+      }
+    }());
+  }
+
+  /// Fires a Lead Generation form event's tracking URL (form open, form start,
+  /// website click) with the attempts the iOS and Android SDKs use: at once,
+  /// then after one and two seconds, while the engine answers 5xx or the
+  /// network fails. Never awaited by the form; never logs the URL.
+  void _fireFormEvent(String url) {
+    if (!_isAbsoluteHttpUrl(url)) {
+      config.logger.warning(
+        'Tracking URL rejected: not an absolute http(s) URL',
+      );
+      return;
+    }
+    final uri = Uri.parse(url);
+    unawaited(deliverFormEventBeacon(
+      () => _sendBeacon(uri),
+      onGiveUp: () => config.logger.warning(
+        'Lead form event not delivered after 3 attempts; URL withheld',
+      ),
+    ));
+  }
+
+  /// One GET of a tracking URL with the SDK's headers. Answers the HTTP status;
+  /// throws on a transport error or after [SDKConfig.requestTimeout].
+  Future<int> _sendBeacon(Uri uri) async {
     final headers = <String, String>{
       'User-Agent': 'AdMoaiSDK/$sdkVersion',
     };
@@ -585,36 +668,23 @@ class AdMoai {
     if (config.defaultLanguage != null) {
       headers['Accept-Language'] = config.defaultLanguage!;
     }
-    unawaited(() async {
-      try {
-        // A beacon is terminal: the engine records the event on the first
-        // response. `/v1/tracking` answers a click with `302 Location:
-        // <destination>` so a browser can record and land in one hop, but a
-        // beacon is not navigation — the app opens the destination itself.
-        // `package:http` follows redirects by default, which sent a second,
-        // invisible GET to the advertiser's landing page on every click.
-        final request = http.Request('GET', uri)
-          ..followRedirects = false
-          ..headers.addAll(headers);
-        await () async {
-          final response = await _httpClient.send(request);
-          // Drain the body so the connection is released immediately instead
-          // of pinning a socket until the idle timeout.
-          await response.stream.drain<void>();
-        }()
-            .timeout(config.requestTimeout);
-      } catch (error) {
-        // PII-safe: log the error TYPE only, never the object. `http`'s ClientException
-        // stringifies as "ClientException: <message>, uri=<uri>", so interpolating `$error`
-        // wrote the full tracking URL — including the opaque `?e=` token that encodes the
-        // serve-time context — into the publisher's logs. That contradicted the redacted-reason
-        // guard a few lines above, and it fired routinely rather than rarely: any connection
-        // refusal or TLS failure takes this path.
-        config.logger.warning(
-          'Tracking request failed (${error.runtimeType}); URL withheld',
-        );
-      }
-    }());
+    // A beacon is terminal: the engine records the event on the first
+    // response. `/v1/tracking` answers a click with `302 Location:
+    // <destination>` so a browser can record and land in one hop, but a
+    // beacon is not navigation — the app opens the destination itself.
+    // `package:http` follows redirects by default, which sent a second,
+    // invisible GET to the advertiser's landing page on every click.
+    final request = http.Request('GET', uri)
+      ..followRedirects = false
+      ..headers.addAll(headers);
+    return () async {
+      final response = await _httpClient.send(request);
+      // Drain the body so the connection is released immediately instead
+      // of pinning a socket until the idle timeout.
+      await response.stream.drain<void>();
+      return response.statusCode;
+    }()
+        .timeout(config.requestTimeout);
   }
 
   /// Fires the canonical impression beacon and fans out every third-party

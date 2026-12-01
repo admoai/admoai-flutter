@@ -1,5 +1,25 @@
 ## Unreleased
 
+### Fixed
+
+- **Lead Generation fix round (#152), aligned with the iOS and Android SDKs.**
+  - A form whose page recovered by itself (its own retry) now continues instead of freezing.
+  - Handshake deadlines from the contract pack (`bridgeReadyTimeoutMs`, `preparedTimeoutMs`, `activatedTimeoutMs`, `prefillAppliedTimeoutMs`): a page that does not answer in time fails with `temporary_failure` (retryable), and `retry()` loads it again. A viewer who already tapped still gets the form.
+  - A `bridge_ready` the SDK refuses, such as an unknown bridge version, fails with `bridge_error` (not retryable).
+  - A tap after the 15-minute deadline loads nothing: `LeadFormExpired`, and the hidden page is destroyed.
+  - Expiry follows the server's clock (the response's `Date`) on a monotonic clock, so a wrong device clock no longer expires a fresh form or keeps an old one.
+  - `open()` after a retryable failure retries and opens.
+  - A web content loss while activating no longer loses the viewer's open.
+  - `website_cta_click` is reported only when the website link was handed to the app.
+  - Form-event beacons are tried three times (at once, then after 1 s and 2 s).
+  - A descriptor whose `formInstanceId` is off the contract is an `UnsupportedInteractiveExperience`, and `createLeadFormController` never throws.
+  - A third prepared form now waits and starts by itself when a hidden place frees.
+  - A view that cannot be created fails with `surface_unavailable` (was `surface_error`).
+  - On iOS, a navigation after the form loaded now ends the form (`navigation_blocked`), as on Android.
+  - A controller dropped without `dispose()` no longer keeps its native view.
+  - The iOS pod and Swift package declare iOS 14, the form's minimum.
+- `AdMoai.interactiveExperiencesEnabled` reads back the opt-in.
+
 ### Added
 
 - **Platform suite: secure form surface on a real Android WebView (CI).**

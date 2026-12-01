@@ -5,6 +5,9 @@ import 'dart:io';
 import 'package:admoai/admoai.dart';
 import 'package:admoai/src/interactive/bridge_protocol.dart'
     show BridgeContract;
+import 'package:admoai/src/interactive/lead_form_beacon.dart';
+import 'package:admoai/src/models/interactive_experience.dart'
+    show stampLeadGenerationDeadline;
 import 'package:admoai/src/interactive/contract/bridge_messages.g.dart';
 import 'package:admoai/src/interactive/lead_form_controller.dart'
     show leadFormActivation, leadFormSurfaceId;
@@ -1187,7 +1190,7 @@ void main() {
       final r = rig();
       r.surface.failCreate = true;
       await r.controller.prepare();
-      expect(r.state, const LeadFormFailed('surface_error', false));
+      expect(r.state, const LeadFormFailed('surface_unavailable', false));
       expect(r.logs.join('\n'), isNot(contains('index.html')));
     });
 
@@ -1223,6 +1226,290 @@ void main() {
       r.say('request_close');
       expect(r.state, isA<LeadFormVisible>());
       expect(r.logs.last, isNot(contains('StateError:')));
+    });
+  });
+
+  // --- the fix round: regression tests for the audit's confirmed bugs -------
+
+  group('fix round', () {
+    final shipped = BridgeContract.shipped;
+
+    scenario(
+        "the page's own retry after a retryable failure continues the form",
+        () async {
+      final r = await prepared();
+      await r.controller.open();
+      r.controller.setVisible(true);
+      r.say('prepare_failed');
+      expect(r.state, const LeadFormFailed('temporary_failure', true));
+
+      // The page's own Try again: it activates by itself.
+      r.say('activated');
+      expect(r.sent, contains('prefill'));
+      r.say('prefill_applied');
+
+      expect(r.state, isA<LeadFormVisible>());
+    });
+
+    scenario(
+        "a tap after the deadline loads nothing and frees the form's place",
+        () async {
+      var now = beforeExpiry;
+      final r = FakeRig(descriptor(), fixtures, now, clock: () => now);
+      await r.controller.prepare();
+      r.say('bridge_ready');
+      r.say('prepared');
+      now = afterExpiry;
+
+      await r.controller.open();
+
+      expect(r.state, isA<LeadFormExpired>());
+      expect(r.surface.destroyed, [leadFormSurfaceId(r.controller)]);
+      expect(r.sent, isNot(contains('activate')));
+    });
+
+    scenario("expiry follows the server's clock, not the device's", () async {
+      final experience = descriptor();
+      // The device clock is an hour past expiresAt; the server said ten minutes
+      // were left when the response arrived, one minute ago.
+      stampLeadGenerationDeadline(experience,
+          serverDate:
+              experience.expiresAt.subtract(const Duration(minutes: 10)),
+          receivedAt: Duration.zero);
+      final r = FakeRig(experience, fixtures,
+          experience.expiresAt.add(const Duration(hours: 1)),
+          monotonic: () => const Duration(minutes: 1));
+      await r.controller.prepare();
+      r.say('bridge_ready');
+      r.say('prepared');
+
+      await r.controller.open();
+
+      expect(r.state, isA<LeadFormActivating>());
+      expect(r.sent, contains('activate'));
+    });
+
+    scenario(
+        'a website click is reported only when the link was handed to the app',
+        () async {
+      final r = await visible();
+
+      r.say('request_external_url', {
+        'purpose': 'website_cta',
+        'url': 'https://advertiser.example.invalid/',
+      });
+      r.say('event', {'name': 'website_cta_click'});
+
+      expect(r.host.links, isEmpty);
+      expect(r.fired, isEmpty);
+
+      // After a submission in this session the link is handed and counted.
+      r.say('submitting');
+      r.say('submitted');
+      r.say('request_external_url', {
+        'purpose': 'website_cta',
+        'url': 'https://advertiser.example.invalid/',
+      });
+      r.say('event', {'name': 'website_cta_click'});
+      expect(r.host.links.single.$2, ExternalLinkPurpose.websiteCta);
+      expect(r.fired.single, contains('WEBSITE_CTA_CLICK'));
+    });
+
+    scenario(
+        'a page that misses a handshake deadline fails with a retryable error',
+        () async {
+      final pack = jsonDecode(
+              File('$dir/bridge/handshake-deadlines.json').readAsStringSync())
+          as Map<String, dynamic>;
+      final outcome = pack['outcome'] as Map<String, dynamic>;
+      final limits = {
+        'bridgeReadyTimeoutMs': shipped.bridgeReadyTimeoutMs,
+        'preparedTimeoutMs': shipped.preparedTimeoutMs,
+        'activatedTimeoutMs': shipped.activatedTimeoutMs,
+        'prefillAppliedTimeoutMs': shipped.prefillAppliedTimeoutMs,
+      };
+      final steps = <String, Future<FakeRig> Function()>{
+        'bridgeReadyTimeoutMs': () async {
+          final r = rig();
+          await r.controller.prepare();
+          return r;
+        },
+        'preparedTimeoutMs': () async {
+          final r = rig();
+          await r.controller.prepare();
+          r.say('bridge_ready');
+          return r;
+        },
+        'activatedTimeoutMs': () async {
+          final r = await prepared();
+          await r.controller.open();
+          return r;
+        },
+        'prefillAppliedTimeoutMs': () async {
+          final r = await prepared();
+          await r.controller.open();
+          r.say('activated');
+          expect(r.sent, contains('prefill'));
+          return r;
+        },
+      };
+      final deadlines = pack['deadlines'] as List;
+      expect(
+          deadlines.map((d) => (d as Map)['key']).toSet(), steps.keys.toSet());
+      for (final d in deadlines.cast<Map<String, dynamic>>()) {
+        final key = d['key'] as String;
+        final ms = limits[key]!;
+        final r = await steps[key]!();
+        final before = r.state;
+
+        r.timers.advance(ms - 1);
+        expect(r.state, before, reason: '$key: not yet');
+        r.timers.advance(1);
+
+        expect(
+            r.state,
+            LeadFormFailed(
+                outcome['errorCode'] as String, outcome['retryable'] as bool),
+            reason: key);
+        expect(r.surface.destroyed, [leadFormSurfaceId(r.controller)],
+            reason: key);
+      }
+      expect(outcome['retry'], 'reload');
+      expect(shipped.handshakeTimeoutErrorCode, outcome['errorCode']);
+    });
+
+    scenario(
+        "a retry after a missed deadline loads the form again and keeps the viewer's open",
+        () async {
+      final r = await prepared();
+      await r.controller.open();
+      r.timers.advance(shipped.activatedTimeoutMs);
+      expect(r.state, const LeadFormFailed('temporary_failure', true));
+
+      await r.controller.retry();
+
+      expect(r.surface.created, hasLength(2));
+      expect(r.state, isA<LeadFormPreparing>());
+      r.say('bridge_ready');
+      r.say('prepared');
+      expect(r.state, isA<LeadFormActivating>());
+    });
+
+    scenario("a page whose bridge_ready is refused fails without retry",
+        () async {
+      final r = rig();
+      await r.controller.prepare();
+
+      r.say('bridge_ready', {'bridgeVersion': '2'});
+
+      expect(r.state, const LeadFormFailed('bridge_error', false));
+      expect(r.surface.destroyed, [leadFormSurfaceId(r.controller)]);
+      r.timers.advance(shipped.bridgeReadyTimeoutMs * 10);
+      expect(r.state, const LeadFormFailed('bridge_error', false));
+    });
+
+    scenario('a tap after a retryable failure retries and opens the form',
+        () async {
+      final r = rig();
+      await r.controller.prepare();
+      r.say('bridge_ready');
+      r.say('prepare_failed');
+      expect(r.state, const LeadFormFailed('temporary_failure', true));
+
+      await r.controller.open();
+
+      expect(r.sent.last, 'retry_prepare');
+      expect(r.state, isA<LeadFormPreparing>());
+      r.say('prepared');
+      expect(r.state, isA<LeadFormActivating>());
+    });
+
+    scenario(
+        'a form whose web content stopped while activating opens after a retry',
+        () async {
+      final r = await prepared();
+      await r.controller.open();
+      expect(r.state, isA<LeadFormActivating>());
+
+      r.surface.emit(SurfaceEvent(
+          leadFormSurfaceId(r.controller), SurfaceEventKind.renderGone));
+      expect(r.state, const LeadFormFailed('renderer_gone', true));
+      await r.controller.retry();
+      r.say('bridge_ready');
+      r.say('prepared');
+
+      expect(r.state, isA<LeadFormActivating>());
+    });
+
+    scenario('a navigation away before the form is ready fails without retry',
+        () async {
+      final r = rig();
+      await r.controller.prepare();
+
+      r.surface.emit(SurfaceEvent(leadFormSurfaceId(r.controller),
+          SurfaceEventKind.loadFailed, null, const LoadFailure.blocked()));
+
+      expect(r.state, const LeadFormFailed('navigation_blocked', false));
+    });
+
+    scenario('a controller that cannot be built is never handed out', () async {
+      AdMoai.secureSurfaceAvailableForTesting = () => true;
+      final s = sdk();
+      s.leadFormSurfaceFactoryForTesting = FakeSurface.new;
+      // Decoding refuses an off-contract instance id...
+      expect(
+          creativeWith({...descriptorJson, 'formInstanceId': 'abc'})
+              .interactiveExperience,
+          isA<UnsupportedInteractiveExperience>());
+      // ...and a hand-built one is refused by the factory, never thrown.
+      final good = descriptor();
+      final bad = Creative(
+        contents: const [],
+        advertiser: Advertiser.fromJson(const {}),
+        tracking: Tracking.fromJson(const {}),
+        interactiveExperience: LeadGenerationExperience(
+          formId: good.formId,
+          preparedVersionId: good.preparedVersionId,
+          formInstanceId: 'abc',
+          launchUrl: Uri.parse('https://forms.example.invalid/form'),
+          preparationToken: 'token',
+          expiresAt: good.expiresAt,
+        ),
+      );
+
+      expect(
+          s.createLeadFormController(bad,
+              presentation: FormPresentation.inline, host: FakeHost()),
+          isNull);
+    });
+
+    scenario('a form event beacon is tried three times', () async {
+      final waits = <Duration>[];
+      var calls = 0;
+      var gaveUp = 0;
+      await deliverFormEventBeacon(() async {
+        calls++;
+        return 503;
+      }, onGiveUp: () => gaveUp++, wait: (d) async => waits.add(d));
+      expect(calls, 3);
+      expect(waits, [const Duration(seconds: 1), const Duration(seconds: 2)]);
+      expect(gaveUp, 1);
+
+      calls = 0;
+      await deliverFormEventBeacon(() async {
+        calls++;
+        if (calls == 1) throw const SocketException('down');
+        return 302;
+      }, onGiveUp: () => gaveUp++, wait: (_) async {});
+      expect(calls, 2);
+
+      calls = 0;
+      await deliverFormEventBeacon(() async {
+        calls++;
+        return 404;
+      }, onGiveUp: () => gaveUp++, wait: (_) async {});
+      expect(calls, 1);
+      expect(gaveUp, 1);
     });
   });
 }

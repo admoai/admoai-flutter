@@ -4,9 +4,9 @@
 Pod::Spec.new do |s|
   s.name             = 'admoai'
   s.version          = '0.8.0'
-  s.summary          = 'AdMoai Flutter SDK native device signals.'
+  s.summary          = 'AdMoai Flutter SDK native code: device signals and the Lead Generation secure form view.'
   s.description      = <<-DESC
-Native platform channel for the AdMoai Flutter SDK (coarse device category).
+Native platform channels for the AdMoai Flutter SDK: coarse device category and the Lead Generation secure form view.
                        DESC
   s.homepage         = 'https://admoai.com'
   s.license          = { :file => '../LICENSE' }
@@ -14,8 +14,8 @@ Native platform channel for the AdMoai Flutter SDK (coarse device category).
   s.source           = { :path => '.' }
   s.source_files = 'admoai/Sources/admoai/**/*.swift'
   s.dependency 'Flutter'
-  # Mirrors device_info_plus 11.x (iOS 12.0).
-  s.platform = :ios, '12.0'
+  # The Lead Generation form needs iOS 14 (WKWebView callAsyncJavaScript and content worlds).
+  s.platform = :ios, '14.0'
   s.pod_target_xcconfig = { 'DEFINES_MODULE' => 'YES', 'EXCLUDED_ARCHS[sdk=iphonesimulator*]' => 'i386' }
   s.swift_version = '5.0'
 end

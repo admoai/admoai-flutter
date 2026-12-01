@@ -5,6 +5,8 @@
 /// `standard-fields.json` `prefillKeys`, in the same order.
 library;
 
+import '../interactive/bridge_protocol.dart' show BridgeContract;
+
 /// A standard attribute an app may be able to fill into a Lead Generation form.
 enum StandardAttributeKey {
   firstName('firstName'),
@@ -145,6 +147,9 @@ final class LeadGenerationExperience extends InteractiveExperience {
     if (formId == null ||
         preparedVersionId == null ||
         formInstanceId == null ||
+        // The bridge identity the form must carry: an id off the contract's
+        // shape could never open, so the creative is not openable.
+        !BridgeContract.shipped.instanceIdPattern.hasMatch(formInstanceId) ||
         token == null ||
         launchUrl == null ||
         launchUrl.scheme != 'https' ||
@@ -174,6 +179,33 @@ final class LeadGenerationExperience extends InteractiveExperience {
       'formInstanceId: $formInstanceId, '
       'expiresAt: ${expiresAt.toIso8601String()})';
 }
+
+/// SDK-internal: when [experience] expires, as a point on the SDK's monotonic
+/// clock ([leadGenerationMonotonicNow]), or null when the response that carried
+/// it gave no server time. Set by [stampLeadGenerationDeadline].
+final Expando<Duration> _monotonicDeadlines = Expando<Duration>();
+
+final Stopwatch _monotonic = Stopwatch()..start();
+
+/// SDK-internal: elapsed time on a clock the device's wall clock cannot move.
+Duration leadGenerationMonotonicNow() => _monotonic.elapsed;
+
+/// SDK-internal: records when [experience] expires without trusting the
+/// device's wall clock: the time it has left by the server's clock
+/// ([serverDate], the decision response's `Date`), counted from [receivedAt] on
+/// the monotonic clock. A device clock set ahead or behind then never expires a
+/// fresh form early nor keeps an old one alive.
+void stampLeadGenerationDeadline(LeadGenerationExperience experience,
+    {required DateTime serverDate, required Duration receivedAt}) {
+  _monotonicDeadlines[experience] =
+      receivedAt + experience.expiresAt.difference(serverDate.toUtc());
+}
+
+/// SDK-internal: the monotonic deadline of [experience], or null (judge
+/// [LeadGenerationExperience.expiresAt] against the device clock instead).
+Duration? leadGenerationMonotonicDeadline(
+        LeadGenerationExperience experience) =>
+    _monotonicDeadlines[experience];
 
 /// SDK-internal: the launch URL and preparation token of [experience]. Not part
 /// of the public API (hidden from the package export).

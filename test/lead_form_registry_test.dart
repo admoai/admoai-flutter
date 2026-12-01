@@ -203,6 +203,26 @@ void main() {
     expect(extra.controller.state.value, isA<LeadFormActivating>());
   });
 
+  scenario('a prepare beyond the bound starts by itself when a place frees',
+      () async {
+    final w = world();
+    final forms = await hiddenForms(w);
+    final first = form(w);
+    final second = form(w);
+    await first.controller.prepare();
+    await second.controller.prepare();
+    expect(first.page.surface.created, isEmpty);
+
+    await forms.first.controller.dispose();
+
+    expect(first.controller.state.value, isA<LeadFormPreparing>());
+    expect(first.page.surface.created, hasLength(1));
+    expect(second.controller.state.value, isA<LeadFormIdle>());
+
+    await forms.last.controller.dispose();
+    expect(second.controller.state.value, isA<LeadFormPreparing>());
+  });
+
   scenario('a form that becomes visible no longer counts toward the bound',
       () async {
     final w = world();
@@ -227,7 +247,7 @@ void main() {
       f.page.surface.failCreate = true;
       await f.controller.prepare();
       expect(f.controller.state.value,
-          const LeadFormFailed('surface_error', false));
+          const LeadFormFailed('surface_unavailable', false));
     }
     final extra = form(w);
 

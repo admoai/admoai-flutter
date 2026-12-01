@@ -22,7 +22,7 @@ final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
 /// - One injected object, `AdmoaiBridge`, exists only in the main frame; the app listens only to the
 ///   main frame at the launch origin and only to text messages.
 /// - Only the initial launch URL loads in the main frame; every other navigation, popup and frame
-///   load is cancelled. Website data is never persisted. The view is never inspectable.
+///   load is cancelled, and a refused main-frame navigation is reported as `blocked`. Website data is never persisted. The view is never inspectable.
 ///
 /// Nothing the page sends and no URL with a query string is ever logged. Main thread only.
 @available(iOS 14.0, *)
@@ -34,7 +34,6 @@ final class SecureFormWebView: NSObject, WKScriptMessageHandler, WKNavigationDel
   private let launchOrigin: LeadFormOrigin
   private let onEvent: (LeadFormEventKind, String?) -> Void
   private var launchConsumed = false
-  private var documentCommitted = false
   private var destroyed = false
 
   /// nil when [launchURL] is not an https URL with a host.
@@ -121,17 +120,14 @@ final class SecureFormWebView: NSObject, WKScriptMessageHandler, WKNavigationDel
       decisionHandler(.allow)
     } else {
       decisionHandler(.cancel)
-      // A main-frame navigation refused before the form's document committed (e.g. the launch
-      // URL redirecting) leaves no form at all: report it, or the controller waits forever. Once
-      // the form is on screen a refused navigation leaves it usable, so it stays silent.
-      if !destroyed, !documentCommitted, navigationAction.targetFrame?.isMainFrame == true {
+      // A main-frame navigation is refused and reported, before or after the form's document
+      // committed: the page tried to leave the form, so it can no longer be trusted, and the
+      // controller ends it (navigation_blocked), as on Android and in the native SDKs. A frame
+      // navigation is cancelled silently.
+      if !destroyed, navigationAction.targetFrame?.isMainFrame == true {
         fail("blocked")
       }
     }
-  }
-
-  func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-    documentCommitted = true
   }
 
   func webView(

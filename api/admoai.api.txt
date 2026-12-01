@@ -64,6 +64,7 @@ AdMoai.fireVideoEvent  method(Tracking tracking, String key) -> void
 AdMoai.forTesting  static method({required SDKConfig config, AppConfig? appConfig, DeviceConfig? deviceConfig, UserConfig? userConfig, Client? httpClient}) -> AdMoai
 AdMoai.getHttpRequest  method(DecisionRequest request) -> HTTPRequest
 AdMoai.initialize  static method({required SDKConfig config, UserConfig? userConfig, Client? httpClient, String? sessionId}) -> Future<AdMoai>
+AdMoai.interactiveExperiencesEnabled  field: bool (read)
 AdMoai.leadFormSurfaceFactoryForTesting  field: LeadFormSurface Function()? (read/write)
 AdMoai.requestAds  method(DecisionRequest request) -> Future<APIResponse<List<Decision>>>
 AdMoai.resetAppConfig  method() -> Future<void>

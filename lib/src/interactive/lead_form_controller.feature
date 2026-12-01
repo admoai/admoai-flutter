@@ -266,3 +266,68 @@ Feature: An app prepares and opens a Lead Generation form through one controller
     Given an app with SDK logging on
     When a form event's tracking URL is fired
     Then the logged request shows no tracking query value
+
+  Scenario: the page's own retry after a retryable failure continues the form
+    Given a controller whose activation failed with a retryable error while it was shown
+    When the page recovers by itself and reports the form activated
+    Then the controller prefills the form and makes it ready to show
+
+  Scenario: a tap after the deadline loads nothing and frees the form's place
+    Given a prepared controller whose preparation has expired
+    When the app opens it
+    Then the controller has expired
+    And the form's view is destroyed
+
+  Scenario: expiry follows the server's clock, not the device's
+    Given a response whose server time is behind the device clock by more than the form's life
+    When the app opens the controller right away
+    Then the form is activated
+
+  Scenario: a website click is reported only when the link was handed to the app
+    Given a visible controller that never saw a submission
+    When the form asks to open the website and reports the website click
+    Then the app is not asked to open it
+    And no tracking URL is fired
+
+  Scenario: a page that misses a handshake deadline fails with a retryable error
+    Given each handshake step of the contract pack
+    When the page does not answer it within its deadline
+    Then the controller has failed with the pack's retryable error
+    And the form's view is destroyed
+
+  Scenario: a retry after a missed deadline loads the form again and keeps the viewer's open
+    Given a controller that missed the activation deadline after the viewer tapped
+    When the app retries
+    Then the form is loaded again
+    And once it reports it is ready it is activated
+
+  Scenario: a page whose bridge_ready is refused fails without retry
+    When the page reports ready with a bridge version the SDK does not know
+    Then the controller has failed without retry because of a bridge error
+    And no deadline is left running
+
+  Scenario: a tap after a retryable failure retries and opens the form
+    Given a controller whose preparation failed with a retryable error
+    When the app opens it
+    Then the form is asked to prepare again
+    And once it is prepared it is activated
+
+  Scenario: a form whose web content stopped while activating opens after a retry
+    Given a controller activating after the viewer's tap
+    When the form's web content stops and the app retries
+    Then once the form is prepared again it is activated
+
+  Scenario: a navigation away before the form is ready fails without retry
+    Given a controller still preparing
+    When the form's page is navigated away
+    Then the controller has failed without retry because the navigation was blocked
+
+  Scenario: a controller that cannot be built is never handed out
+    When the app asks for a controller for a creative the bridge cannot drive
+    Then it gets none, and nothing is thrown
+
+  Scenario: a form event beacon is tried three times
+    Given a form event's tracking URL that the engine answers with a server error
+    When the form reports the event
+    Then the URL is requested at once, after one second and after two more
+    And a client error is never retried

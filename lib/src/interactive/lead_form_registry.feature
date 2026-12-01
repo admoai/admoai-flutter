@@ -37,6 +37,12 @@ Feature: Lead Generation forms are bounded and never outlive the user they were 
     Then that form does not load yet
     And when the viewer opens it, it loads and opens normally
 
+  Scenario: a prepare beyond the bound starts by itself when a place frees
+    Given as many hidden prepared forms as the contract allows
+    And one more form asked to prepare
+    When one of the hidden forms is disposed
+    Then the waiting form starts loading
+
   Scenario: a form that becomes visible no longer counts toward the bound
     Given as many hidden prepared forms as the contract allows
     When one of them becomes visible

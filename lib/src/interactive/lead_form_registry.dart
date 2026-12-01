@@ -12,6 +12,9 @@ class LeadFormRegistry {
   final BridgeContract _contract;
   final List<WeakReference<LeadFormController>> _controllers = [];
 
+  // Prepares that found every hidden place taken, oldest first.
+  final List<WeakReference<LeadFormController>> _waiting = [];
+
   /// Adds [controller], forgetting those that are gone or disposed.
   void register(LeadFormController controller) {
     _controllers.removeWhere((r) {
@@ -24,6 +27,31 @@ class LeadFormRegistry {
   /// Forgets [controller] (it was disposed).
   void remove(LeadFormController controller) {
     _controllers.removeWhere((r) => identical(r.target, controller));
+    _waiting.removeWhere((r) => identical(r.target, controller));
+    placeFreed();
+  }
+
+  /// [controller] asked to prepare while every hidden place was taken: it
+  /// starts, in the order of asking, when a place frees.
+  void queue(LeadFormController controller) {
+    if (_waiting.any((r) => identical(r.target, controller))) return;
+    _waiting.add(WeakReference(controller));
+  }
+
+  /// A hidden place may have freed (a form was shown, lost its view or was
+  /// disposed): starts the oldest waiting prepares that now fit.
+  void placeFreed() {
+    while (_waiting.isNotEmpty) {
+      final next = _waiting.first.target;
+      if (next == null || !leadFormIsIdle(next)) {
+        _waiting.removeAt(0);
+        continue;
+      }
+      if (!mayPrepare(next)) return;
+      _waiting.removeAt(0);
+      // Marks it preparing before it first yields, so the next check counts it.
+      leadFormStartQueued(next).catchError((Object _) {});
+    }
   }
 
   /// True when nothing is registered.
@@ -43,6 +71,7 @@ class LeadFormRegistry {
   void disposeAll() {
     final live = _live();
     _controllers.clear();
+    _waiting.clear();
     for (final c in live) {
       // dispose() marks the controller disposed before it first yields.
       c.dispose().catchError((Object _) {});
@@ -50,7 +79,10 @@ class LeadFormRegistry {
   }
 
   /// Forgets every controller without disposing them.
-  void clear() => _controllers.clear();
+  void clear() {
+    _controllers.clear();
+    _waiting.clear();
+  }
 
   List<LeadFormController> _live() => [
         for (final r in _controllers)

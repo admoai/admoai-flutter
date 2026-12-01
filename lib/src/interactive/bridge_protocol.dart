@@ -95,6 +95,11 @@ class BridgeContract {
     required this.maxMessageBytes,
     required this.maxHiddenPreparedForms,
     required this.prefillLookupTimeoutMs,
+    required this.bridgeReadyTimeoutMs,
+    required this.preparedTimeoutMs,
+    required this.activatedTimeoutMs,
+    required this.prefillAppliedTimeoutMs,
+    required this.handshakeTimeoutErrorCode,
     required this.instanceIdPattern,
     required this.channelPattern,
     required this.messages,
@@ -150,10 +155,20 @@ class BridgeContract {
         throw StateError('bridge contract: after names an unknown type');
       }
     }
+    final handshakeCode = bridge['handshakeTimeoutErrorCode'] as String;
+    if (!(jsonDecode(errorCodesJson) as Map<String, dynamic>)['codes']
+        .any((c) => (c as Map<String, dynamic>)['key'] == handshakeCode)) {
+      throw StateError('bridge contract: unknown handshake timeout code');
+    }
     return BridgeContract._(
       maxMessageBytes: bridge['maxMessageBytes'] as int,
       maxHiddenPreparedForms: bridge['maxHiddenPreparedForms'] as int,
       prefillLookupTimeoutMs: bridge['prefillLookupTimeoutMs'] as int,
+      bridgeReadyTimeoutMs: bridge['bridgeReadyTimeoutMs'] as int,
+      preparedTimeoutMs: bridge['preparedTimeoutMs'] as int,
+      activatedTimeoutMs: bridge['activatedTimeoutMs'] as int,
+      prefillAppliedTimeoutMs: bridge['prefillAppliedTimeoutMs'] as int,
+      handshakeTimeoutErrorCode: handshakeCode,
       instanceIdPattern: envelopePattern('instanceId'),
       channelPattern: envelopePattern('channel'),
       messages: messages,
@@ -172,6 +187,19 @@ class BridgeContract {
   final int maxMessageBytes;
   final int maxHiddenPreparedForms;
   final int prefillLookupTimeoutMs;
+
+  /// The handshake deadlines the SDK enforces, in ms. Each clock starts when
+  /// the SDK starts the step and stops when the page answers it: loading the
+  /// launch URL until `bridge_ready`; `initialize` or `retry_prepare` until
+  /// `prepared` or `prepare_failed`; `activate` until `activated` or
+  /// `prepare_failed`; `prefill` until `prefill_applied`.
+  final int bridgeReadyTimeoutMs;
+  final int preparedTimeoutMs;
+  final int activatedTimeoutMs;
+  final int prefillAppliedTimeoutMs;
+
+  /// The error a missed handshake deadline reports (retryable per the catalog).
+  final String handshakeTimeoutErrorCode;
   final RegExp instanceIdPattern;
   final RegExp channelPattern;
   final Map<String, BridgeMessageSpec> messages;

@@ -1,0 +1,50 @@
+{
+  "outcome": {
+    "errorCode": "temporary_failure",
+    "retryable": true,
+    "retry": "reload"
+  },
+  "deadlines": [
+    {
+      "key": "bridgeReadyTimeoutMs",
+      "startsWhen": "load",
+      "startsAfter": [],
+      "endsOn": [
+        "bridge_ready"
+      ]
+    },
+    {
+      "key": "preparedTimeoutMs",
+      "startsWhen": "sent",
+      "startsAfter": [
+        "initialize",
+        "retry_prepare"
+      ],
+      "endsOn": [
+        "prepared",
+        "prepare_failed"
+      ]
+    },
+    {
+      "key": "activatedTimeoutMs",
+      "startsWhen": "sent",
+      "startsAfter": [
+        "activate"
+      ],
+      "endsOn": [
+        "activated",
+        "prepare_failed"
+      ]
+    },
+    {
+      "key": "prefillAppliedTimeoutMs",
+      "startsWhen": "sent",
+      "startsAfter": [
+        "prefill"
+      ],
+      "endsOn": [
+        "prefill_applied"
+      ]
+    }
+  ]
+}
