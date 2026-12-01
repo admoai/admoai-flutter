@@ -806,6 +806,8 @@ class LeadFormController {
     final retryable = payload['retryable'] == true &&
         !_contract.finalErrorKeys.contains(code);
     _set(LeadFormFailed(code, retryable));
+    // A failed form no longer holds a hidden place.
+    _registry?.placeFreed();
   }
 
   void _onFatal(String code) {
@@ -949,4 +951,6 @@ bool leadFormCountsAsHidden(LeadFormController controller) =>
     !controller._disposed &&
     controller._surfaceStarted &&
     !controller._surfaceDestroyed &&
-    !controller._everVisible;
+    !controller._everVisible &&
+    // A failed form frees its place, as on iOS and Android.
+    controller._state.value is! LeadFormFailed;

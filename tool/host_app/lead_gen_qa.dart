@@ -218,17 +218,13 @@ class _LeadGenQaScreenState extends State<LeadGenQaScreen>
     if (creative == null || _formShown) return;
     var controller = _controller;
     final current = controller?.state.value;
-    if (current is LeadFormFailed && current.retryable) {
-      // open() does nothing on a failure: Retry brings the form back first.
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('The form failed and can be retried: press Retry')));
-      return;
-    }
     final reusable = controller != null &&
         current is! LeadFormDisposed &&
         current is! LeadFormExpired &&
-        current is! LeadFormFailed;
+        !(current is LeadFormFailed && !current.retryable);
     if (!reusable) {
+      // A new controller on the same creative: this is how the QA round
+      // re-opens a form that was already sent.
       _releaseController();
       controller = _newController(creative);
       if (controller == null) {
@@ -238,16 +234,19 @@ class _LeadGenQaScreenState extends State<LeadGenQaScreen>
       _adopt(controller);
     }
     final active = controller;
-    _formShown = true;
-    widget.sdk.fireClick(creative.tracking); // the SDK never fires it
+    // The README's tap rule: open() first, read the state, then fire the click
+    // only when a form will open. A retryable failure retries here.
     unawaited(active.open());
     final opened = active.state.value;
-    if (opened is LeadFormExpired || opened is LeadFormFailed) {
-      // Nothing to show: the status line names the outcome.
-      _formShown = false;
+    if (opened is LeadFormExpired ||
+        opened is LeadFormDisposed ||
+        (opened is LeadFormFailed && !opened.retryable)) {
+      // Nothing opens, no click: the status line names the outcome.
       setState(() {});
       return;
     }
+    widget.sdk.fireClick(creative.tracking); // the SDK never fires it
+    _formShown = true;
     await Navigator.of(context).push(MaterialPageRoute<void>(
       builder: (_) => _QaFormSurface(controller: active),
     ));
@@ -429,8 +428,59 @@ class _QaFormSurfaceState extends State<_QaFormSurface> {
   @override
   Widget build(BuildContext context) {
     // The Scaffold resizes for the keyboard; the form draws its own close.
+    // As in the README: a loading UI until the form is visible, Try again on a
+    // retryable failure, and the route closes itself on a state that ends it.
     return Scaffold(
-      body: SafeArea(child: LeadFormView(controller: widget.controller)),
+      body: SafeArea(
+        child: Stack(fit: StackFit.expand, children: [
+          LeadFormView(controller: widget.controller),
+          ValueListenableBuilder<LeadFormState>(
+            valueListenable: widget.controller.state,
+            builder: (context, state, _) {
+              final ended = state is LeadFormExpired ||
+                  state is LeadFormDisposed ||
+                  (state is LeadFormFailed && !state.retryable);
+              if (ended) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted) Navigator.of(context).maybePop();
+                });
+              }
+              return switch (state) {
+                LeadFormVisible() ||
+                LeadFormSubmitting() ||
+                LeadFormSubmitted() =>
+                  const SizedBox.shrink(),
+                LeadFormFailed(retryable: true, :final errorCode) => ColoredBox(
+                    color: Theme.of(context).colorScheme.surface,
+                    child: Center(
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        Text('code: $errorCode'),
+                        TextButton(
+                          onPressed: () => unawaited(widget.controller.retry()),
+                          child: const Text('Try again'),
+                        ),
+                        TextButton(
+                          onPressed: () => Navigator.of(context).maybePop(),
+                          child: const Text('Close'),
+                        ),
+                      ]),
+                    ),
+                  ),
+                _ => ColoredBox(
+                    color: Theme.of(context).colorScheme.surface,
+                    child: Center(
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        const CircularProgressIndicator(),
+                        const SizedBox(height: 12),
+                        Text('${state.runtimeType}'),
+                      ]),
+                    ),
+                  ),
+              };
+            },
+          ),
+        ]),
+      ),
     );
   }
 }

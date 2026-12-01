@@ -249,6 +249,28 @@ void main() {
     expect(failing.page.surface.created, hasLength(2));
   });
 
+  test('a form whose preparation failed retryably frees its place', () async {
+    final w = world();
+    final forms = await hiddenForms(w);
+    final waiting = form(w);
+    await waiting.controller.prepare();
+    expect(waiting.controller.state.value, isA<LeadFormIdle>());
+
+    // Prepared hidden forms answer prepare_failed only to a step; use a fresh
+    // controller that fails its preparation instead.
+    await forms.first.controller.dispose();
+    expect(waiting.controller.state.value, isA<LeadFormPreparing>());
+    final third = form(w);
+    await third.controller.prepare();
+    expect(third.controller.state.value, isA<LeadFormIdle>());
+
+    waiting.page.say('bridge_ready');
+    waiting.page.say('prepare_failed');
+    expect(waiting.controller.state.value,
+        const LeadFormFailed('temporary_failure', true));
+    expect(third.controller.state.value, isA<LeadFormPreparing>());
+  });
+
   scenario('a form that becomes visible no longer counts toward the bound',
       () async {
     final w = world();
