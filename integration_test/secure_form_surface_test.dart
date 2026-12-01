@@ -234,6 +234,7 @@ void main() {
     await form.send('navigate');
     await form.quiet();
     // Refused and reported on both platforms: the controller ends the form.
+    await form.waitForFailure();
     expect(form.failed, isTrue);
     // Still the same document: it answers, over a bridge only the form's origin has.
     await form.send('still-here');
@@ -270,6 +271,7 @@ void main() {
           isEmpty);
     } else {
       // iOS cancels the navigation and reports it: the controller ends the form.
+      await form.waitForFailure();
       expect(form.failed, isTrue);
       await form.send('still-here');
       await form.waitFor(2);
@@ -414,6 +416,17 @@ class _Form {
     while (received.length < count) {
       if (DateTime.now().isAfter(deadline)) {
         fail('timed out waiting for $count message(s); got $received');
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+  }
+
+  /// Waits until the view reported a load failure, or fails after 15 s.
+  Future<void> waitForFailure() async {
+    final deadline = DateTime.now().add(const Duration(seconds: 15));
+    while (!failed) {
+      if (DateTime.now().isAfter(deadline)) {
+        fail('timed out waiting for the view to report a refused navigation');
       }
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }

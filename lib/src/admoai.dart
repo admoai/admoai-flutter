@@ -342,6 +342,7 @@ class AdMoai {
   static void _stampLeadGenerationDeadlines(
       APIResponse<DecisionResponse> response) {
     final receivedAt = leadGenerationMonotonicNow();
+    final deviceNow = DateTime.now();
     final DateTime serverDate;
     try {
       final raw = response.response.headers['date'];
@@ -355,7 +356,9 @@ class AdMoai {
         final experience = creative.interactiveExperience;
         if (experience is LeadGenerationExperience) {
           stampLeadGenerationDeadline(experience,
-              serverDate: serverDate, receivedAt: receivedAt);
+              serverDate: serverDate,
+              deviceNow: deviceNow,
+              receivedAt: receivedAt);
         }
       }
     }

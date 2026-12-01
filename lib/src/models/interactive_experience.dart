@@ -180,32 +180,46 @@ final class LeadGenerationExperience extends InteractiveExperience {
       'expiresAt: ${expiresAt.toIso8601String()})';
 }
 
-/// SDK-internal: when [experience] expires, as a point on the SDK's monotonic
-/// clock ([leadGenerationMonotonicNow]), or null when the response that carried
-/// it gave no server time. Set by [stampLeadGenerationDeadline].
-final Expando<Duration> _monotonicDeadlines = Expando<Duration>();
+/// SDK-internal: how [experience]'s expiry is judged without trusting the
+/// device's wall clock, from the decision response that carried it.
+typedef LeadGenerationDeadline = ({
+  /// When it expires on the monotonic clock ([leadGenerationMonotonicNow]).
+  Duration monotonic,
+
+  /// Server time minus device time when the response arrived.
+  Duration serverOffset,
+});
+
+final Expando<LeadGenerationDeadline> _deadlines =
+    Expando<LeadGenerationDeadline>();
 
 final Stopwatch _monotonic = Stopwatch()..start();
 
 /// SDK-internal: elapsed time on a clock the device's wall clock cannot move.
+/// It may stop while the device sleeps, so it is never the only judge.
 Duration leadGenerationMonotonicNow() => _monotonic.elapsed;
 
-/// SDK-internal: records when [experience] expires without trusting the
-/// device's wall clock: the time it has left by the server's clock
-/// ([serverDate], the decision response's `Date`), counted from [receivedAt] on
-/// the monotonic clock. A device clock set ahead or behind then never expires a
-/// fresh form early nor keeps an old one alive.
+/// SDK-internal: records the server's view of [experience]'s time left, taken
+/// from the decision response's `Date` ([serverDate]), when the response was
+/// received ([deviceNow] on the device clock, [receivedAt] on the monotonic
+/// one). The form then expires when either clock says so: the monotonic one
+/// (a device clock set back cannot keep it alive) or the device clock corrected
+/// by the server offset (which keeps counting while the device sleeps).
 void stampLeadGenerationDeadline(LeadGenerationExperience experience,
-    {required DateTime serverDate, required Duration receivedAt}) {
-  _monotonicDeadlines[experience] =
-      receivedAt + experience.expiresAt.difference(serverDate.toUtc());
+    {required DateTime serverDate,
+    required DateTime deviceNow,
+    required Duration receivedAt}) {
+  _deadlines[experience] = (
+    monotonic: receivedAt + experience.expiresAt.difference(serverDate.toUtc()),
+    serverOffset: serverDate.toUtc().difference(deviceNow.toUtc()),
+  );
 }
 
-/// SDK-internal: the monotonic deadline of [experience], or null (judge
-/// [LeadGenerationExperience.expiresAt] against the device clock instead).
-Duration? leadGenerationMonotonicDeadline(
+/// SDK-internal: the stamped deadline of [experience], or null (judge
+/// [LeadGenerationExperience.expiresAt] against the device clock alone).
+LeadGenerationDeadline? leadGenerationDeadline(
         LeadGenerationExperience experience) =>
-    _monotonicDeadlines[experience];
+    _deadlines[experience];
 
 /// SDK-internal: the launch URL and preparation token of [experience]. Not part
 /// of the public API (hidden from the package export).

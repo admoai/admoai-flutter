@@ -1272,13 +1272,16 @@ void main() {
       final experience = descriptor();
       // The device clock is an hour past expiresAt; the server said ten minutes
       // were left when the response arrived, one minute ago.
+      final deviceNow = experience.expiresAt.add(const Duration(hours: 1));
       stampLeadGenerationDeadline(experience,
           serverDate:
               experience.expiresAt.subtract(const Duration(minutes: 10)),
+          deviceNow: deviceNow,
           receivedAt: Duration.zero);
-      final r = FakeRig(experience, fixtures,
-          experience.expiresAt.add(const Duration(hours: 1)),
-          monotonic: () => const Duration(minutes: 1));
+      var now = deviceNow.add(const Duration(minutes: 1));
+      var mono = const Duration(minutes: 1);
+      final r = FakeRig(experience, fixtures, now,
+          clock: () => now, monotonic: () => mono);
       await r.controller.prepare();
       r.say('bridge_ready');
       r.say('prepared');
@@ -1287,6 +1290,56 @@ void main() {
 
       expect(r.state, isA<LeadFormActivating>());
       expect(r.sent, contains('activate'));
+
+      // A device that slept: its monotonic clock stood still, its wall clock
+      // ran on past the server's deadline. The form expires.
+      final slept = descriptor();
+      stampLeadGenerationDeadline(slept,
+          serverDate: slept.expiresAt.subtract(const Duration(minutes: 10)),
+          deviceNow: deviceNow,
+          receivedAt: Duration.zero);
+      final s2 = FakeRig(slept, fixtures, now,
+          clock: () => now, monotonic: () => mono);
+      await s2.controller.prepare();
+      s2.say('bridge_ready');
+      s2.say('prepared');
+      now = deviceNow.add(const Duration(minutes: 11));
+      mono = const Duration(minutes: 2);
+      await s2.controller.open();
+      expect(s2.state, isA<LeadFormExpired>());
+    });
+
+    test('a late answer for a replaced view changes nothing', () async {
+      final r = rig();
+      final gate = Completer<void>();
+      r.surface.createGate = gate.future;
+      unawaited(r.controller.prepare());
+      await Future<void>.delayed(Duration.zero);
+      r.timers.advance(shipped.bridgeReadyTimeoutMs);
+      expect(r.state, const LeadFormFailed('temporary_failure', true));
+
+      r.surface.createGate = null;
+      await r.controller.retry();
+      expect(r.state, isA<LeadFormPreparing>());
+
+      // The first create answers now, with an error.
+      r.surface.failCreate = true;
+      gate.complete();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(r.state, isA<LeadFormPreparing>());
+      r.say('bridge_ready');
+      r.say('prepared');
+      expect(r.state, isA<LeadFormPrepared>());
+    });
+
+    test('a load failure before ready frees the view', () async {
+      final r = rig();
+      await r.controller.prepare();
+      r.surface.emit(SurfaceEvent(leadFormSurfaceId(r.controller),
+          SurfaceEventKind.loadFailed, null, const LoadFailure.http(503)));
+      expect(r.state, const LeadFormFailed('temporary_failure', true));
+      expect(r.surface.destroyed, [leadFormSurfaceId(r.controller)]);
     });
 
     scenario(

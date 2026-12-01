@@ -58,7 +58,7 @@ class LeadFormController {
         _surface = surface,
         _clock = clock,
         _monotonic = monotonic,
-        _monotonicDeadline = leadGenerationMonotonicDeadline(descriptor),
+        _deadlineStamp = leadGenerationDeadline(descriptor),
         _channel = channel,
         _log = log,
         _launch = leadGenerationLaunch(descriptor),
@@ -76,9 +76,9 @@ class LeadFormController {
   final DateTime Function() _clock;
   final Duration Function() _monotonic;
 
-  /// When the form expires on the monotonic clock, from the server's `Date`;
-  /// null when the response gave none (then [_clock] judges `expiresAt`).
-  final Duration? _monotonicDeadline;
+  /// The server's view of the form's time left, from the response's `Date`;
+  /// null when the response gave none (then [_clock] alone judges `expiresAt`).
+  final LeadGenerationDeadline? _deadlineStamp;
   final String _channel;
   final void Function(String) _log;
   final ({Uri launchUrl, String preparationToken}) _launch;
@@ -157,7 +157,12 @@ class LeadFormController {
       _registry?.queue(this);
       return;
     }
+    // Hold the hidden place before listeners run: one that frees another place
+    // must not let a queued form take this one too.
+    _surfaceStarted = true;
+    _surfaceDestroyed = false;
     _set(const LeadFormPreparing());
+    if (_disposed) return;
     await _createSurface();
   }
 
@@ -299,9 +304,15 @@ class LeadFormController {
       'presentation: ${presentation.name}, state: ${_state.value})';
 
   bool _expired() {
-    final deadline = _monotonicDeadline;
-    if (deadline != null) return _monotonic() >= deadline;
-    return !_clock().toUtc().isBefore(_descriptor.expiresAt);
+    final stamp = _deadlineStamp;
+    if (stamp == null) return !_clock().toUtc().isBefore(_descriptor.expiresAt);
+    // Either clock may end it: the monotonic one ignores a device clock set
+    // back; the corrected device clock keeps counting while the device sleeps.
+    return _monotonic() >= stamp.monotonic ||
+        !_clock()
+            .toUtc()
+            .add(stamp.serverOffset)
+            .isBefore(_descriptor.expiresAt);
   }
 
   /// The preparation passed its deadline: the page holds a token that can no
@@ -377,25 +388,31 @@ class LeadFormController {
   Future<void> _createSurface() async {
     // A new native surface is a new generation, so the widget always recreates
     // its platform view, even when no frame saw the surface go away.
-    _surfaceGeneration++;
+    final generation = ++_surfaceGeneration;
     _surfaceStarted = true;
     _surfaceDestroyed = false;
-    _events ??= _surface.events.listen(_onSurfaceEvent);
+    // The subscription holds the controller only weakly, so a controller the
+    // app drops can be finalized (and its view destroyed).
+    _events ??= _surface.events.listen(_forwardWeakly(WeakReference(this)));
     _arm(_contract.bridgeReadyTimeoutMs);
     try {
       await _surface.create(_id, _launchUrlWithIdentity());
     } catch (e) {
-      if (_disposed) return;
+      // A late answer for a view already replaced (a retry) changes nothing.
+      if (_disposed || generation != _surfaceGeneration) return;
       _log('Lead form surface not created (${e.runtimeType})');
       _failTerminal('surface_unavailable');
       return;
     }
-    _surfaceFinalizer.attach(this, (surface: _surface, id: _id), detach: this);
+    if (generation != _surfaceGeneration) return;
     if (_disposed || _surfaceDestroyed) {
       // Disposed (or failed) while the view was being created: do not leak it.
       unawaited(_surface.destroy(_id).then((_) {}, onError: (Object _) {}));
       return;
     }
+    _surfaceFinalizer.attach(
+        this, (surface: _surface, id: _id, events: _events),
+        detach: this);
     _surfaceReady.value = true;
   }
 
@@ -493,6 +510,9 @@ class LeadFormController {
     if (_state.value is LeadFormActivating) _pendingOpen = true;
     _loadFailed = true;
     _set(const LeadFormFailed('temporary_failure', true));
+    // The page never became a form: drop its view and free its hidden place;
+    // retry() loads the form in a fresh one.
+    unawaited(_destroySurface());
   }
 
   void _onMessage(String text) {
@@ -859,8 +879,20 @@ LeadFormController buildLeadFormController({
 
 /// Destroys the native view of a controller the app dropped without disposing
 /// it, so a forgotten form never keeps a web view alive.
-final Finalizer<({LeadFormSurface surface, String id})> _surfaceFinalizer =
-    Finalizer((s) => s.surface.destroy(s.id).then((_) {}, onError: (_) {}));
+final Finalizer<
+    ({
+      LeadFormSurface surface,
+      String id,
+      StreamSubscription<SurfaceEvent>? events
+    })> _surfaceFinalizer = Finalizer((s) {
+  unawaited(s.events?.cancel());
+  s.surface.destroy(s.id).then((_) {}, onError: (_) {});
+});
+
+/// A surface-event handler that reaches [controller] only while it is alive.
+void Function(SurfaceEvent) _forwardWeakly(
+        WeakReference<LeadFormController> controller) =>
+    (event) => controller.target?._onSurfaceEvent(event);
 
 /// SDK-internal: starts a prepare that waited for a hidden place. Does nothing
 /// unless [controller] is still idle.
