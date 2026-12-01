@@ -11,7 +11,8 @@ export 'src/models/interactive_experience.dart'
         leadGenerationLaunch,
         leadGenerationMonotonicNow,
         stampLeadGenerationDeadline,
-        leadGenerationDeadline;
+        leadGenerationDeadline,
+        LeadGenerationDeadline;
 export 'src/interactive/form_presentation.dart';
 export 'src/interactive/lead_form_controller.dart' show LeadFormController;
 export 'src/interactive/lead_form_host.dart';
