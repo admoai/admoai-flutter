@@ -331,3 +331,20 @@ Feature: An app prepares and opens a Lead Generation form through one controller
     When the form reports the event
     Then the URL is requested at once, after one second and after two more
     And a client error is never retried
+
+  Scenario: a handshake deadline counts only the time the app is in the foreground
+    Given a controller waiting for the page to report ready
+    When the app goes to the background for longer than the deadline and comes back
+    Then the form has not failed
+    And it fails only once the deadline has passed in the foreground
+
+  Scenario: a ready form the app never shows fails retryably and shows again on retry
+    Given a controller ready to show that the app has not shown
+    When the app does not show it within the visible bound
+    Then the controller has failed with a retryable error
+    And a retry makes it ready to show again without loading the page again
+
+  Scenario: a refused answer to the step in flight ends the form
+    Given a controller waiting for the form's activation
+    When the page answers with an activation the bridge refuses
+    Then the controller has failed without retry because of a bridge error

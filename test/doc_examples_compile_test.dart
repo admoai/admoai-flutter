@@ -21,7 +21,7 @@ class _FormHost implements LeadFormHost {
 
   @override
   void onOpenExternalLink(
-      LeadFormController controller, ExternalLinkPurpose purpose, Uri url) {}
+      LeadFormController controller, LeadFormLinkPurpose purpose, Uri url) {}
 }
 
 // README, "Lead Generation forms / System Back": the full screen, inline and own
@@ -301,7 +301,7 @@ class _InlineLeadCardState extends State<InlineLeadCard>
   void _startController() {
     _controller = widget.sdk.createLeadFormController(
       widget.creative,
-      presentation: FormPresentation.inline,
+      presentation: LeadFormPresentation.inline,
       host: this,
     );
     unawaited(_controller?.prepare());
@@ -358,7 +358,7 @@ class _InlineLeadCardState extends State<InlineLeadCard>
   @override
   void onOpenExternalLink(
     LeadFormController controller,
-    ExternalLinkPurpose purpose,
+    LeadFormLinkPurpose purpose,
     Uri url,
   ) {
     // A separate browser, never inside the form, and nothing added to the URL.
@@ -422,7 +422,7 @@ class _FullScreenLeadCardState extends State<FullScreenLeadCard>
   void _startController() {
     _controller = widget.sdk.createLeadFormController(
       widget.creative,
-      presentation: FormPresentation.fullScreen,
+      presentation: LeadFormPresentation.fullScreen,
       host: this,
     );
     unawaited(_controller?.prepare());
@@ -469,7 +469,7 @@ class _FullScreenLeadCardState extends State<FullScreenLeadCard>
   @override
   void onOpenExternalLink(
     LeadFormController controller,
-    ExternalLinkPurpose purpose,
+    LeadFormLinkPurpose purpose,
     Uri url,
   ) {
     unawaited(launchUrl(url, mode: LaunchMode.externalApplication));

@@ -11,9 +11,10 @@ import 'models/audience_signals.dart';
 import 'models/decision_request.dart';
 import 'models/decision_response.dart';
 import 'models/decision_request_builder.dart';
-import 'interactive/form_presentation.dart';
+import 'interactive/lead_form_presentation.dart';
 import 'interactive/lead_form_beacon.dart';
 import 'interactive/lead_form_controller.dart';
+import 'interactive/lead_form_foreground.dart';
 import 'interactive/lead_form_host.dart';
 import 'interactive/lead_form_registry.dart';
 import 'interactive/secure_form_surface.dart';
@@ -467,6 +468,8 @@ class AdMoai {
     }
     // Warm the device check, so the first request already knows the answer.
     unawaited(_awaitSurfaceCheck());
+    // Lead Generation deadlines count foreground time only.
+    watchLeadFormForeground();
   }
 
   /// Whether the app opted in with [enableInteractiveExperiences] and has not
@@ -531,7 +534,7 @@ class AdMoai {
   /// goes away.
   LeadFormController? createLeadFormController(
     Creative creative, {
-    required FormPresentation presentation,
+    required LeadFormPresentation presentation,
     required LeadFormHost host,
   }) {
     final provider = _leadFormValueProvider;

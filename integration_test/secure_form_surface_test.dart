@@ -305,6 +305,31 @@ void main() {
     expect(form.received.last, 'files:refused,refused,refused');
   });
 
+  // Beyond the feature: the controller's retry after a missed deadline loads the
+  // same address again in a new view. That must be a new page, and the old one
+  // must say nothing more.
+  surfaceTest('a second load of the same address in a new view is a new page',
+      (tester) async {
+    final first = await open(tester);
+    await first.waitFor(2);
+    await first.send('remember-me');
+    await first.waitFor(3);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await first.destroy();
+
+    final second = await open(tester);
+    expect(second.url.toString(), first.url.toString());
+    await second.waitFor(2);
+    // A fresh page: it starts over with its greeting and knows nothing sent to
+    // the first one.
+    expect(second.received.first, 'hello');
+    expect(second.received, isNot(contains('echo:remember-me')));
+    final before = first.received.length;
+    await Future<void>.delayed(const Duration(seconds: 1));
+    expect(first.received.length, before,
+        reason: 'the replaced page says nothing more');
+  });
+
   surfaceTest('destroying the view removes the bridge', (tester) async {
     final form = await open(tester);
     await form.waitFor(2);

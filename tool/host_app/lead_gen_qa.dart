@@ -140,7 +140,7 @@ class _LeadGenQaScreenState extends State<LeadGenQaScreen>
   LeadFormController? _newController(Creative creative) =>
       widget.sdk.createLeadFormController(
         creative,
-        presentation: FormPresentation.fullScreen,
+        presentation: LeadFormPresentation.fullScreen,
         host: this,
       );
 
@@ -273,7 +273,7 @@ class _LeadGenQaScreenState extends State<LeadGenQaScreen>
   @override
   void onOpenExternalLink(
     LeadFormController controller,
-    ExternalLinkPurpose purpose,
+    LeadFormLinkPurpose purpose,
     Uri url,
   ) {
     // The link reaches the app, never the form: the QA screen only names it.

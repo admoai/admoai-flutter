@@ -77,7 +77,7 @@ void main() {
       ({AdMoai sdk, List<FakeSurface> surfaces}) w) {
     final before = w.surfaces.length;
     final c = w.sdk.createLeadFormController(creative,
-        presentation: FormPresentation.fullScreen, host: FakeHost())!;
+        presentation: LeadFormPresentation.fullScreen, host: FakeHost())!;
     // The factory runs when the controller is built, so its surface is known.
     final page = FakePage(fixtures, w.surfaces[before])..controller = c;
     return (controller: c, page: page);

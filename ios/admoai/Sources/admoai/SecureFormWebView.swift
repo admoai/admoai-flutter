@@ -61,6 +61,11 @@ final class SecureFormWebView: NSObject, WKScriptMessageHandler, WKNavigationDel
     controller.addUserScript(
       WKUserScript(
         source: LeadFormScripts.bridge, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    // No location prompt can come from the form (WebKit has no delegate for it on iOS).
+    controller.addUserScript(
+      WKUserScript(
+        source: LeadFormScripts.denyGeolocation, injectionTime: .atDocumentStart,
+        forMainFrameOnly: false))
   }
 
   /// Loads the launch URL: the one load this view ever makes.
@@ -167,6 +172,56 @@ final class SecureFormWebView: NSObject, WKScriptMessageHandler, WKNavigationDel
     for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures
   ) -> WKWebView? {
     nil
+  }
+
+  /// No camera or microphone prompt can come from the form.
+  @available(iOS 15.0, *)
+  func webView(
+    _ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+    initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
+    decisionHandler: @escaping (WKPermissionDecision) -> Void
+  ) {
+    decisionHandler(.deny)
+  }
+
+  /// No motion or orientation prompt either.
+  @available(iOS 15.0, *)
+  func webView(
+    _ webView: WKWebView, requestDeviceOrientationAndMotionPermissionFor origin: WKSecurityOrigin,
+    initiatedByFrame frame: WKFrameInfo, decisionHandler: @escaping (WKPermissionDecision) -> Void
+  ) {
+    decisionHandler(.deny)
+  }
+
+  /// JavaScript dialogs are answered without any UI.
+  func webView(
+    _ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+    initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void
+  ) {
+    completionHandler()
+  }
+
+  func webView(
+    _ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+    initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void
+  ) {
+    completionHandler(false)
+  }
+
+  func webView(
+    _ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String,
+    defaultText: String?, initiatedByFrame frame: WKFrameInfo,
+    completionHandler: @escaping (String?) -> Void
+  ) {
+    completionHandler(nil)
+  }
+
+  /// No long-press menu or link preview, which could open a link elsewhere.
+  func webView(
+    _ webView: WKWebView, contextMenuConfigurationForElement elementInfo: WKContextMenuElementInfo,
+    completionHandler: @escaping (UIContextMenuConfiguration?) -> Void
+  ) {
+    completionHandler(nil)
   }
 
   /// The SDK's own policy cancels (a link, a redirect, a refused response) come back as a failed

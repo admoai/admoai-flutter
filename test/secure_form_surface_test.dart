@@ -296,7 +296,7 @@ class _Controller {
         'preparationToken': 'tok',
         'expiresAt': '2999-01-01T00:00:00Z',
       }) as LeadGenerationExperience,
-      presentation: FormPresentation.inline,
+      presentation: LeadFormPresentation.inline,
       host: _Host(),
       surface: this.surface,
       valueProvider: NoPrefill(),
@@ -310,7 +310,7 @@ class _Controller {
 class _Host implements LeadFormHost {
   @override
   void onOpenExternalLink(
-      LeadFormController controller, ExternalLinkPurpose purpose, Uri url) {}
+      LeadFormController controller, LeadFormLinkPurpose purpose, Uri url) {}
 
   @override
   void onRequestClose(LeadFormController controller) {}

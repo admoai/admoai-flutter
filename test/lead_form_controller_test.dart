@@ -139,14 +139,14 @@ void main() {
 
     expect(
         sdk(optedIn: false).createLeadFormController(creative,
-            presentation: FormPresentation.inline, host: host),
+            presentation: LeadFormPresentation.inline, host: host),
         isNull);
 
     // Opting in on a device that hosts the form gives a controller.
     final controller = sdk().createLeadFormController(creative,
-        presentation: FormPresentation.fullScreen, host: host);
+        presentation: LeadFormPresentation.fullScreen, host: host);
     expect(controller, isNotNull);
-    expect(controller!.presentation, FormPresentation.fullScreen);
+    expect(controller!.presentation, LeadFormPresentation.fullScreen);
     expect(controller.formInstanceId, descriptorJson['formInstanceId']);
     expect(controller.state.value, isA<LeadFormIdle>());
 
@@ -154,7 +154,7 @@ void main() {
     final s = sdk()..disableInteractiveExperiences();
     expect(
         s.createLeadFormController(creative,
-            presentation: FormPresentation.inline, host: host),
+            presentation: LeadFormPresentation.inline, host: host),
         isNull);
   });
 
@@ -182,7 +182,8 @@ void main() {
       // Neither does a controller exist on a device that cannot host the form.
       expect(
           s.createLeadFormController(creativeWith(descriptorJson),
-                  presentation: FormPresentation.inline, host: FakeHost()) !=
+                  presentation: LeadFormPresentation.inline,
+                  host: FakeHost()) !=
               null,
           expected);
     }
@@ -208,7 +209,7 @@ void main() {
     ]) {
       expect(
           s.createLeadFormController(creativeWith(experience),
-              presentation: FormPresentation.inline, host: FakeHost()),
+              presentation: LeadFormPresentation.inline, host: FakeHost()),
           isNull,
           reason: '$experience');
     }
@@ -262,7 +263,7 @@ void main() {
     expect(r.sent, isNot(contains('activate')));
 
     final full = FakeRig(descriptor(), fixtures, beforeExpiry,
-        presentation: FormPresentation.fullScreen);
+        presentation: LeadFormPresentation.fullScreen);
     await full.controller.prepare();
     full.say('bridge_ready');
     expect(full.posted('initialize')['payload']['presentation'], 'full_screen');
@@ -634,7 +635,7 @@ void main() {
     final privacy = Uri.parse(
         (fixtures['request_external_url']!['payload'] as Map)['url'] as String);
     expect(r.host.links,
-        [(r.controller, ExternalLinkPurpose.privacyPolicy, privacy)]);
+        [(r.controller, LeadFormLinkPurpose.privacyPolicy, privacy)]);
     expect(r.surface.created, hasLength(1));
     expect(r.sent.last, 'became_visible', reason: 'nothing sent to navigate');
   });
@@ -668,7 +669,7 @@ void main() {
     expect(r.host.links, [
       (
         r.controller,
-        ExternalLinkPurpose.websiteCta,
+        LeadFormLinkPurpose.websiteCta,
         Uri.parse('https://advertiser.example.invalid/')
       ),
     ]);
@@ -1310,6 +1311,48 @@ void main() {
       expect(s2.state, isA<LeadFormExpired>());
     });
 
+    scenario(
+        'a handshake deadline counts only the time the app is in the foreground',
+        () async {
+      final foreground = ValueNotifier<bool>(true);
+      final r =
+          FakeRig(descriptor(), fixtures, beforeExpiry, foreground: foreground);
+      await r.controller.prepare();
+      r.timers.advance(5000);
+      foreground.value = false;
+      r.timers.advance(shipped.bridgeReadyTimeoutMs * 3);
+      foreground.value = true;
+      expect(r.state, isA<LeadFormPreparing>());
+      r.timers.advance(shipped.bridgeReadyTimeoutMs);
+      expect(r.state, const LeadFormFailed('temporary_failure', true));
+    });
+
+    scenario(
+        'a ready form the app never shows fails retryably and shows again on retry',
+        () async {
+      final r = await readyToShow();
+      r.timers.advance(29999);
+      expect(r.state, isA<LeadFormReadyToShow>());
+      r.timers.advance(1);
+      expect(r.state, const LeadFormFailed('temporary_failure', true));
+      expect(r.surface.destroyed, isEmpty);
+
+      r.controller.setVisible(true);
+      await r.controller.retry();
+
+      expect(r.surface.created, hasLength(1));
+      expect(r.state, isA<LeadFormVisible>());
+    });
+
+    scenario('a refused answer to the step in flight ends the form', () async {
+      final r = await prepared();
+      await r.controller.open();
+      r.say('activated', {
+        'requestedAttributeKeys': ['nickname']
+      });
+      expect(r.state, const LeadFormFailed('bridge_error', false));
+    });
+
     test('a device clock set back during sleep cannot keep a form alive',
         () async {
       final experience = descriptor();
@@ -1415,7 +1458,7 @@ void main() {
         'url': 'https://advertiser.example.invalid/',
       });
       r.say('event', {'name': 'website_cta_click'});
-      expect(r.host.links.single.$2, ExternalLinkPurpose.websiteCta);
+      expect(r.host.links.single.$2, LeadFormLinkPurpose.websiteCta);
       expect(r.fired.single, contains('WEBSITE_CTA_CLICK'));
     });
 
@@ -1583,7 +1626,7 @@ void main() {
 
       expect(
           s.createLeadFormController(bad,
-              presentation: FormPresentation.inline, host: FakeHost()),
+              presentation: LeadFormPresentation.inline, host: FakeHost()),
           isNull);
     });
 

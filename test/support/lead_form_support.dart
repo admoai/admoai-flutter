@@ -9,7 +9,8 @@ import 'package:admoai/src/interactive/bridge_protocol.dart'
     show BridgeContract;
 import 'package:admoai/src/interactive/lead_form_registry.dart';
 import 'package:admoai/src/interactive/secure_form_surface.dart';
-import 'package:flutter/foundation.dart' show SynchronousFuture;
+import 'package:flutter/foundation.dart'
+    show SynchronousFuture, ValueListenable, ValueNotifier;
 import 'package:flutter/services.dart';
 
 /// Fakes shared by the Lead Generation controller, prefill and registry tests:
@@ -96,12 +97,12 @@ class _FakeTimer implements Timer {
 
 class FakeHost implements LeadFormHost {
   final closes = <LeadFormController>[];
-  final links = <(LeadFormController, ExternalLinkPurpose, Uri)>[];
+  final links = <(LeadFormController, LeadFormLinkPurpose, Uri)>[];
   bool throwOnClose = false;
 
   @override
   void onOpenExternalLink(
-      LeadFormController controller, ExternalLinkPurpose purpose, Uri url) {
+      LeadFormController controller, LeadFormLinkPurpose purpose, Uri url) {
     links.add((controller, purpose, url));
   }
 
@@ -202,9 +203,10 @@ class FakeRig extends FakePage {
     LeadGenerationExperience descriptor,
     Map<String, Map<String, dynamic>> fixtures,
     DateTime now, {
-    FormPresentation presentation = FormPresentation.inline,
+    LeadFormPresentation presentation = LeadFormPresentation.inline,
     DateTime Function()? clock,
     Duration Function()? monotonic,
+    ValueListenable<bool>? foreground,
     LeadFormValueProvider? provider,
     void Function(String)? fireTracking,
     LeadFormRegistry? registry,
@@ -217,6 +219,7 @@ class FakeRig extends FakePage {
       surface: surface,
       clock: clock ?? () => now,
       monotonic: monotonic,
+      foreground: foreground ?? ValueNotifier<bool>(true),
       log: logs.add,
       valueProvider: provider ?? NoPrefill(),
       fireTracking: fireTracking ?? fired.add,

@@ -5,7 +5,8 @@ import 'package:flutter/foundation.dart';
 
 import '../models/interactive_experience.dart';
 import 'bridge_protocol.dart';
-import 'form_presentation.dart';
+import 'lead_form_presentation.dart';
+import 'lead_form_foreground.dart';
 import 'lead_form_host.dart';
 import 'lead_form_prefill.dart';
 import 'lead_form_registry.dart';
@@ -41,6 +42,7 @@ class LeadFormController {
     required LeadFormSurface surface,
     required DateTime Function() clock,
     required Duration Function() monotonic,
+    required ValueListenable<bool> foreground,
     required String channel,
     required void Function(String) log,
     required LeadFormValueProvider valueProvider,
@@ -58,6 +60,7 @@ class LeadFormController {
         _surface = surface,
         _clock = clock,
         _monotonic = monotonic,
+        _foreground = foreground,
         _deadlineStamp = leadGenerationDeadline(descriptor),
         _channel = channel,
         _log = log,
@@ -75,6 +78,7 @@ class LeadFormController {
   final LeadFormSurface _surface;
   final DateTime Function() _clock;
   final Duration Function() _monotonic;
+  final ValueListenable<bool> _foreground;
 
   /// The server's view of the form's time left, from the response's `Date`;
   /// null when the response gave none (then [_clock] alone judges `expiresAt`).
@@ -83,6 +87,10 @@ class LeadFormController {
   final void Function(String) _log;
   final ({Uri launchUrl, String preparationToken}) _launch;
   final String _id;
+
+  /// The native view's id: one per surface generation, so a late message or
+  /// event from a page a retry replaced never reaches the new one.
+  String get _surfaceId => '${_id}_$_surfaceGeneration';
   BridgeSession _session;
   final LeadFormValueProvider _valueProvider;
   final void Function(String) _fireTracking;
@@ -115,8 +123,17 @@ class LeadFormController {
   bool _websiteLinkHanded = false;
   Map<String, Object?>? _activation;
 
-  // The handshake step the page must answer before its deadline, if any.
+  // The step the page (or the app, for visibility) must complete before its
+  // deadline, if any. The clock counts foreground time only.
   Timer? _deadline;
+  Set<String> _waitingFor = const <String>{};
+  bool _waitingForVisible = false;
+  Duration _deadlineLeft = Duration.zero;
+  Duration _deadlineResumedAt = Duration.zero;
+
+  // The form became ready but the app did not show it within the bound; the
+  // page is still alive, so retry() shows it again without a reload.
+  bool _visibleTimedOut = false;
 
   // What the activation asked for and authorized. Never holds a value the app
   // answered: the answer goes straight into the prefill message.
@@ -129,7 +146,7 @@ class LeadFormController {
 
   /// How the app shows the form; told to the form so it draws its own close
   /// button only full screen.
-  final FormPresentation presentation;
+  final LeadFormPresentation presentation;
 
   /// The form instance this controller drives, as the decision response named
   /// it.
@@ -253,13 +270,19 @@ class LeadFormController {
       _expire();
       return;
     }
+    if (_visibleTimedOut && !_surfaceDestroyed) {
+      _visibleTimedOut = false;
+      _enterReadyToShow();
+      return;
+    }
+    _visibleTimedOut = false;
     if (_loadFailed) {
       await _restartAfterLoadFailure();
     } else if (_activateSent) {
       _activate();
     } else if (_send('retry_prepare')) {
       _set(const LeadFormPreparing());
-      _arm(_contract.preparedTimeoutMs);
+      _arm(_contract.preparedTimeoutMs, const {'prepared', 'prepare_failed'});
     }
   }
 
@@ -291,7 +314,7 @@ class LeadFormController {
     await events?.cancel();
     if (farewell != null) {
       try {
-        await _surface.post(_id, farewell);
+        await _surface.post(_surfaceId, farewell);
       } catch (_) {
         // Best effort: the page may already be gone.
       }
@@ -326,23 +349,62 @@ class LeadFormController {
     unawaited(_destroySurface());
   }
 
-  /// Starts the deadline of the handshake step the page must answer now.
-  void _arm(int ms) {
-    _deadline?.cancel();
-    _deadline = _timer(Duration(milliseconds: ms), _onDeadline);
+  /// Starts the deadline of the step that must complete now: the page's
+  /// answer, one of [endsOn], or the app showing the form ([visible]). It
+  /// counts foreground time only: it pauses while the app is in the background
+  /// and resumes with the time left.
+  void _arm(int ms, Set<String> endsOn, {bool visible = false}) {
+    _clearDeadline();
+    _waitingFor = endsOn;
+    _waitingForVisible = visible;
+    _deadlineLeft = Duration(milliseconds: ms);
+    _foreground.addListener(_onForegroundChanged);
+    if (_foreground.value) _runDeadline();
+  }
+
+  bool get _deadlineArmed => _waitingFor.isNotEmpty || _waitingForVisible;
+
+  void _runDeadline() {
+    _deadlineResumedAt = _monotonic();
+    _deadline = _timer(_deadlineLeft, _onDeadline);
+  }
+
+  void _onForegroundChanged() {
+    if (!_deadlineArmed || _disposed) return;
+    if (_foreground.value) {
+      if (_deadline == null) _runDeadline();
+    } else if (_deadline != null) {
+      _deadline!.cancel();
+      _deadline = null;
+      final left = _deadlineLeft - (_monotonic() - _deadlineResumedAt);
+      _deadlineLeft = left.isNegative ? Duration.zero : left;
+    }
   }
 
   void _clearDeadline() {
     _deadline?.cancel();
     _deadline = null;
+    _waitingFor = const <String>{};
+    _waitingForVisible = false;
+    _foreground.removeListener(_onForegroundChanged);
   }
 
   /// The page did not answer a handshake step in time. Nothing on it can be
   /// trusted to arrive, so the view is destroyed; a retry loads the form again
   /// and a viewer's open survives.
   void _onDeadline() {
-    _deadline = null;
+    final visible = _waitingForVisible;
+    _clearDeadline();
     if (_disposed || _ended) return;
+    if (visible) {
+      // Ready, but the app never showed it. The page is alive: retry() shows
+      // it again without a reload.
+      if (_state.value is! LeadFormReadyToShow) return;
+      _log('Lead form was ready but not shown in time');
+      _visibleTimedOut = true;
+      _set(LeadFormFailed(_contract.handshakeTimeoutErrorCode, true));
+      return;
+    }
     if (_state.value is LeadFormActivating) _pendingOpen = true;
     final code = _contract.handshakeTimeoutErrorCode;
     final retryable = !_contract.finalErrorKeys.contains(code);
@@ -390,14 +452,15 @@ class LeadFormController {
     // A new native surface is a new generation, so the widget always recreates
     // its platform view, even when no frame saw the surface go away.
     final generation = ++_surfaceGeneration;
+    final surfaceId = _surfaceId;
     _surfaceStarted = true;
     _surfaceDestroyed = false;
     // The subscription holds the controller only weakly, so a controller the
     // app drops can be finalized (and its view destroyed).
     _events ??= _surface.events.listen(_forwardWeakly(WeakReference(this)));
-    _arm(_contract.bridgeReadyTimeoutMs);
+    _arm(_contract.bridgeReadyTimeoutMs, const {'bridge_ready'});
     try {
-      await _surface.create(_id, _launchUrlWithIdentity());
+      await _surface.create(surfaceId, _launchUrlWithIdentity());
     } catch (e) {
       // A late answer for a view already replaced (a retry) changes nothing.
       if (_disposed || generation != _surfaceGeneration) return;
@@ -405,14 +468,15 @@ class LeadFormController {
       _failTerminal('surface_unavailable');
       return;
     }
-    if (generation != _surfaceGeneration) return;
-    if (_disposed || _surfaceDestroyed) {
-      // Disposed (or failed) while the view was being created: do not leak it.
-      unawaited(_surface.destroy(_id).then((_) {}, onError: (Object _) {}));
+    if (generation != _surfaceGeneration || _disposed || _surfaceDestroyed) {
+      // Replaced, disposed or failed while the view was being created: do not
+      // leak it.
+      unawaited(
+          _surface.destroy(surfaceId).then((_) {}, onError: (Object _) {}));
       return;
     }
     _surfaceFinalizer.attach(
-        this, (surface: _surface, id: _id, events: _events),
+        this, (surface: _surface, id: surfaceId, events: _events),
         detach: this);
     _surfaceReady.value = true;
   }
@@ -425,7 +489,7 @@ class LeadFormController {
     // A destroyed view no longer holds a hidden place.
     _registry?.placeFreed();
     try {
-      await _surface.destroy(_id);
+      await _surface.destroy(_surfaceId);
     } catch (_) {
       // The view is going away either way.
     }
@@ -475,7 +539,7 @@ class LeadFormController {
   }
 
   void _onSurfaceEvent(SurfaceEvent event) {
-    if (_disposed || event.id != _id || _surfaceDestroyed) return;
+    if (_disposed || event.id != _surfaceId || _surfaceDestroyed) return;
     switch (event.kind) {
       case SurfaceEventKind.message:
         final text = event.text;
@@ -537,7 +601,12 @@ class LeadFormController {
         // A page whose bridge_ready the SDK refuses (an unknown bridge version
         // or an invalid payload) can never be driven: end the form now rather
         // than wait for a deadline.
-        if (reason != BridgeRefusal.afterDispose && _isBridgeReady(text)) {
+        if (reason == BridgeRefusal.afterDispose) return;
+        final type = _messageType(text);
+        // A bridge_ready the SDK refuses, or the very answer the current step
+        // waits for refused: it will never come in a usable form, so end now
+        // rather than wait out the deadline.
+        if (type == 'bridge_ready' || _waitingFor.contains(type)) {
           _failTerminal('bridge_error');
         }
       case BridgeMessage(:final type, :final payload):
@@ -549,13 +618,14 @@ class LeadFormController {
     }
   }
 
-  /// Whether [text] claims to be a `bridge_ready`. Reads only the type.
-  static bool _isBridgeReady(String text) {
+  /// The `type` [text] claims, or null. Reads only the type, never logs it.
+  static String? _messageType(String text) {
     try {
       final root = jsonDecode(text);
-      return root is Map && root['type'] == 'bridge_ready';
+      final type = root is Map ? root['type'] : null;
+      return type is String ? type : null;
     } catch (_) {
-      return false;
+      return null;
     }
   }
 
@@ -621,7 +691,7 @@ class LeadFormController {
       _failTerminal('bridge_error');
       return;
     }
-    _arm(_contract.preparedTimeoutMs);
+    _arm(_contract.preparedTimeoutMs, const {'prepared', 'prepare_failed'});
   }
 
   /// A retryable failure the page itself recovered from (its own retry): the
@@ -656,7 +726,7 @@ class LeadFormController {
       _activateSent = true;
       _pendingOpen = false;
       _set(const LeadFormActivating());
-      _arm(_contract.activatedTimeoutMs);
+      _arm(_contract.activatedTimeoutMs, const {'activated', 'prepare_failed'});
     }
   }
 
@@ -730,7 +800,7 @@ class LeadFormController {
       accepted = const <String, String>{};
     }
     if (_send('prefill', {'values': accepted})) {
-      _arm(_contract.prefillAppliedTimeoutMs);
+      _arm(_contract.prefillAppliedTimeoutMs, const {'prefill_applied'});
     } else if (!_disposed &&
         !_surfaceDestroyed &&
         _state.value is LeadFormActivating) {
@@ -763,18 +833,24 @@ class LeadFormController {
   void _onPrefillApplied() {
     if (_state.value is! LeadFormActivating) return;
     _clearDeadline();
+    _enterReadyToShow();
+  }
+
+  void _enterReadyToShow() {
     _set(const LeadFormReadyToShow());
     // A listener on ReadyToShow may already have shown the form (and sent
     // became_visible) or disposed it.
-    if (!_disposed &&
-        _state.value is LeadFormReadyToShow &&
-        _visibleRequested) {
+    if (_disposed || _state.value is! LeadFormReadyToShow) return;
+    if (_visibleRequested) {
       _becomeVisible();
+    } else {
+      _arm(visibleTimeoutMs, const <String>{}, visible: true);
     }
   }
 
   void _becomeVisible() {
     if (_send('became_visible')) {
+      if (_waitingForVisible) _clearDeadline();
       _visibleOnWire = true;
       final first = !_everVisible;
       _everVisible = true;
@@ -824,13 +900,13 @@ class LeadFormController {
   }
 
   void _onExternalUrl(Map<String, Object?> payload) {
-    ExternalLinkPurpose? purpose;
-    for (final p in ExternalLinkPurpose.values) {
+    LeadFormLinkPurpose? purpose;
+    for (final p in LeadFormLinkPurpose.values) {
       if (p.wireName == payload['purpose']) purpose = p;
     }
     final url = Uri.tryParse(payload['url'] as String);
     if (purpose == null || url == null) return;
-    if (purpose == ExternalLinkPurpose.websiteCta) {
+    if (purpose == LeadFormLinkPurpose.websiteCta) {
       if (!_submittedReceived) {
         _log('Lead form website link refused: no submission in this session');
         return;
@@ -851,7 +927,7 @@ class LeadFormController {
       _log('Lead form message not sent: ${e.message}');
       return false;
     }
-    unawaited(_surface.post(_id, text).then((_) {}, onError: (Object e) {
+    unawaited(_surface.post(_surfaceId, text).then((_) {}, onError: (Object e) {
       if (_disposed || _surfaceDestroyed) return;
       _log('Lead form transport failed (${e.runtimeType})');
       _failTerminal('bridge_error');
@@ -860,15 +936,20 @@ class LeadFormController {
   }
 }
 
+/// How long a ready form may wait for the app to show it, in foreground time,
+/// before it fails retryably (the same bound as the iOS and Android SDKs).
+const int visibleTimeoutMs = 30000;
+
 /// SDK-internal: builds a controller over [surface]. Not part of the public API
 /// (hidden from the package export).
 LeadFormController buildLeadFormController({
   required LeadGenerationExperience descriptor,
-  required FormPresentation presentation,
+  required LeadFormPresentation presentation,
   required LeadFormHost host,
   LeadFormSurface? surface,
   DateTime Function()? clock,
   Duration Function()? monotonic,
+  ValueListenable<bool>? foreground,
   String? channel,
   void Function(String)? log,
   required LeadFormValueProvider valueProvider,
@@ -884,6 +965,7 @@ LeadFormController buildLeadFormController({
       surface: surface ?? LeadFormSurface.platform,
       clock: clock ?? DateTime.now,
       monotonic: monotonic ?? leadGenerationMonotonicNow,
+      foreground: foreground ?? leadFormForeground,
       channel: channel ?? mintBridgeChannel(),
       log: log ?? (_) {},
       valueProvider: valueProvider,
@@ -920,7 +1002,8 @@ bool leadFormIsIdle(LeadFormController controller) =>
     !controller._disposed && controller._state.value is LeadFormIdle;
 
 /// SDK-internal: the id of the native view [controller] owns.
-String leadFormSurfaceId(LeadFormController controller) => controller._id;
+String leadFormSurfaceId(LeadFormController controller) =>
+    controller._surfaceId;
 
 /// SDK-internal: which native surface [controller] is on; it increases every time
 /// a surface is created, so a view keyed by it is recreated with the surface.

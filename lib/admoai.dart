@@ -13,7 +13,7 @@ export 'src/models/interactive_experience.dart'
         stampLeadGenerationDeadline,
         leadGenerationDeadline,
         LeadGenerationDeadline;
-export 'src/interactive/form_presentation.dart';
+export 'src/interactive/lead_form_presentation.dart';
 export 'src/interactive/lead_form_controller.dart' show LeadFormController;
 export 'src/interactive/lead_form_host.dart';
 export 'src/interactive/lead_form_state.dart';
