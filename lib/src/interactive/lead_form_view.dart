@@ -61,9 +61,10 @@ class _LeadFormViewState extends State<LeadFormView> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     // On screen: mounted, in the route on top, and with TickerMode on (off for
-    // an offstage subtree, a covered parent route or a state-keeping
-    // Visibility). A view scrolled out of a list is not detected: report it
-    // with setVisible(false).
+    // a covered parent route, a CupertinoTabScaffold tab out of view, or a
+    // Visibility that keeps state; a plain Offstage leaves it on). A view
+    // scrolled out of a list or kept in an IndexedStack is not detected: the
+    // app reports it with setVisible(false).
     _onScreen = (ModalRoute.isCurrentOf(context) ?? true) &&
         // ignore: deprecated_member_use
         TickerMode.of(context);

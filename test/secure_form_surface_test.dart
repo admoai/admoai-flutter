@@ -7,6 +7,7 @@ import 'package:admoai/src/interactive/lead_form_controller.dart'
         buildLeadFormController,
         leadFormSurfaceGeneration,
         leadFormSurfaceId,
+        leadFormBackHandled,
         leadFormSurfaceReady,
         leadFormViewIsOnScreen;
 import 'package:admoai/src/interactive/secure_form_surface.dart';
@@ -330,6 +331,37 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       expect(leadFormViewIsOnScreen(c.controller), isFalse,
           reason: 'unmounted');
+      debugDefaultTargetPlatformOverride = null;
+      await tester.runAsync(c.controller.dispose);
+    });
+
+    testWidgets('takes Back only while its view is on screen', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      final c = _Controller(surface: _Surface(sync: true));
+      await tester.runAsync(c.controller.prepare);
+      // The form handles Back (its notifier, set directly for this test).
+      (leadFormBackHandled(c.controller) as ValueNotifier<bool>).value = true;
+      Widget ticker(bool on) => Directionality(
+          textDirection: TextDirection.ltr,
+          child: TickerMode(
+              enabled: on,
+              child: SizedBox(
+                  width: 100,
+                  height: 100,
+                  child: LeadFormView(controller: c.controller))));
+      bool canPop() => tester
+          .widget<PopScope<Object?>>(
+              find.byWidgetPredicate((w) => w is PopScope))
+          .canPop;
+
+      await tester.pumpWidget(ticker(true));
+      expect(canPop(), isFalse, reason: 'on screen: Back goes to the form');
+      await tester.pumpWidget(ticker(false));
+      expect(canPop(), isTrue, reason: "off screen: Back stays the app's");
+      await tester.pumpWidget(ticker(true));
+      expect(canPop(), isFalse);
+
+      await tester.pumpWidget(const SizedBox());
       debugDefaultTargetPlatformOverride = null;
       await tester.runAsync(c.controller.dispose);
     });

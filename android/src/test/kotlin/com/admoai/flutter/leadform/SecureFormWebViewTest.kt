@@ -62,6 +62,30 @@ class SecureFormWebViewTest {
         return Built(view, binder, events)
     }
 
+    @Test fun `a long press on a link or an image is consumed and on text is not`() {
+        val web = build().view.webView
+        val shadow = shadowOf(web)
+        for (type in listOf(
+            android.webkit.WebView.HitTestResult.SRC_ANCHOR_TYPE,
+            android.webkit.WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE,
+            android.webkit.WebView.HitTestResult.IMAGE_TYPE,
+        )) {
+            shadow.setHitTestResult(org.robolectric.shadows.ShadowWebView.createHitTestResult(type, "https://x.example/"))
+            assertTrue("type $type", shadow.onLongClickListener!!.onLongClick(web))
+        }
+        shadow.setHitTestResult(
+            org.robolectric.shadows.ShadowWebView.createHitTestResult(android.webkit.WebView.HitTestResult.UNKNOWN_TYPE, null),
+        )
+        assertFalse(shadow.onLongClickListener!!.onLongClick(web))
+    }
+
+    // Robolectric's own WebSettings drops this value, so the web view here keeps it.
+    @Config(shadows = [RecordingSettingsWebView::class])
+    @Test fun `the selection toolbar offers nothing that leaves the app`() {
+        val web = build().view.webView
+        assertEquals(LeadFormRules.LEAVING_SELECTION_ITEMS, web.settings.disabledActionModeMenuItems)
+    }
+
     @Test fun `the form page at the launch origin reaches the app`() {
         val b = build()
         assertEquals("AdmoaiBridge", b.binder.name)
@@ -310,4 +334,19 @@ class SecureFormWebViewTest {
         b.binder.post(origin, true, "still alive")
         assertEquals(1, b.events.size)
     }
+}
+
+/** A WebSettings that keeps the disabled selection items Robolectric's fake drops. */
+class RecordingWebSettings : org.robolectric.fakes.RoboWebSettings() {
+    private var disabled = 0
+    override fun setDisabledActionModeMenuItems(menuItems: Int) { disabled = menuItems }
+    override fun getDisabledActionModeMenuItems(): Int = disabled
+}
+
+@org.robolectric.annotation.Implements(android.webkit.WebView::class)
+class RecordingSettingsWebView : org.robolectric.shadows.ShadowWebView() {
+    private val recording = RecordingWebSettings()
+
+    @org.robolectric.annotation.Implementation
+    override fun getSettings(): android.webkit.WebSettings = recording
 }

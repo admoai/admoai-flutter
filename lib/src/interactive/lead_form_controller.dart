@@ -881,9 +881,10 @@ class LeadFormController {
     // A listener on ReadyToShow may already have shown the form (and sent
     // became_visible) or disposed it.
     if (_disposed || _state.value is! LeadFormReadyToShow) return;
-    if (_visibleRequested) {
-      _becomeVisible();
-    } else {
+    if (_visibleRequested) _becomeVisible();
+    // Not shown yet (not requested, or became_visible could not be sent): the
+    // bound on showing it runs, as on Android.
+    if (!_disposed && _state.value is LeadFormReadyToShow) {
       _arm(visibleTimeoutMs, const <String>{}, visible: true);
     }
   }
