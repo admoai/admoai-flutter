@@ -43,6 +43,7 @@ class LeadFormController {
     required DateTime Function() clock,
     required Duration? Function() monotonic,
     required ValueListenable<bool> foreground,
+    required Duration Function() deadlineClock,
     required String channel,
     required void Function(String) log,
     required LeadFormValueProvider valueProvider,
@@ -61,6 +62,7 @@ class LeadFormController {
         _clock = clock,
         _monotonic = monotonic,
         _foreground = foreground,
+        _deadlineClock = deadlineClock,
         _deadlineStamp = leadGenerationDeadline(descriptor),
         _channel = channel,
         _log = log,
@@ -79,9 +81,10 @@ class LeadFormController {
   final DateTime Function() _clock;
   final Duration? Function() _monotonic;
 
-  // Measures how long a deadline ran in the foreground (no sleep happens
+  // Measures how long a deadline ran (in the foreground, so no sleep happens
   // then), independent of the expiry clock.
-  final Stopwatch _deadlineWatch = Stopwatch();
+  final Duration Function() _deadlineClock;
+  Duration _deadlineResumedAt = Duration.zero;
   final ValueListenable<bool> _foreground;
 
   /// The server's view of the form's time left, from the response's `Date`;
@@ -364,28 +367,33 @@ class LeadFormController {
     _waitingFor = endsOn;
     _waitingForVisible = visible;
     _deadlineLeft = Duration(milliseconds: ms);
-    _foreground.addListener(_onForegroundChanged);
-    if (_foreground.value) _runDeadline();
+    _foreground.addListener(_syncDeadlineClock);
+    _syncDeadlineClock();
   }
+
+  // Whether the form's view is attached and on screen (reported by
+  // LeadFormView). The bound on showing a ready form counts only that time.
+  bool _viewOnScreen = false;
 
   bool get _deadlineArmed => _waitingFor.isNotEmpty || _waitingForVisible;
 
   void _runDeadline() {
-    _deadlineWatch
-      ..reset()
-      ..start();
+    _deadlineResumedAt = _deadlineClock();
     _deadline = _timer(_deadlineLeft, _onDeadline);
   }
 
-  void _onForegroundChanged() {
+  /// Runs the deadline's clock while the app is in the foreground and, for the
+  /// visible bound, while the form's view is on screen; pauses it otherwise and
+  /// resumes with the time left.
+  void _syncDeadlineClock() {
     if (!_deadlineArmed || _disposed) return;
-    if (_foreground.value) {
+    final running = _foreground.value && (!_waitingForVisible || _viewOnScreen);
+    if (running) {
       if (_deadline == null) _runDeadline();
     } else if (_deadline != null) {
       _deadline!.cancel();
       _deadline = null;
-      _deadlineWatch.stop();
-      final left = _deadlineLeft - _deadlineWatch.elapsed;
+      final left = _deadlineLeft - (_deadlineClock() - _deadlineResumedAt);
       _deadlineLeft = left.isNegative ? Duration.zero : left;
     }
   }
@@ -395,7 +403,7 @@ class LeadFormController {
     _deadline = null;
     _waitingFor = const <String>{};
     _waitingForVisible = false;
-    _foreground.removeListener(_onForegroundChanged);
+    _foreground.removeListener(_syncDeadlineClock);
   }
 
   /// The page did not answer a handshake step in time. Nothing on it can be
@@ -474,6 +482,9 @@ class LeadFormController {
       // A late answer for a view already replaced (a retry) changes nothing.
       if (_disposed || generation != _surfaceGeneration) return;
       _log('Lead form surface not created (${e.runtimeType})');
+      // This device cannot host the form: stop declaring support, so no more
+      // forms are served that would fail the same way.
+      LeadFormSurface.markUnavailable();
       _failTerminal('surface_unavailable');
       return;
     }
@@ -945,6 +956,9 @@ class LeadFormController {
   }
 }
 
+final Stopwatch _sinceStart = Stopwatch()..start();
+Duration _elapsedSinceStart() => _sinceStart.elapsed;
+
 /// How long a ready form may wait for the app to show it, in foreground time,
 /// before it fails retryably (the same bound as the iOS and Android SDKs).
 const int visibleTimeoutMs = 30000;
@@ -959,6 +973,7 @@ LeadFormController buildLeadFormController({
   DateTime Function()? clock,
   Duration? Function()? monotonic,
   ValueListenable<bool>? foreground,
+  Duration Function()? deadlineClock,
   String? channel,
   void Function(String)? log,
   required LeadFormValueProvider valueProvider,
@@ -975,6 +990,7 @@ LeadFormController buildLeadFormController({
       clock: clock ?? DateTime.now,
       monotonic: monotonic ?? leadGenerationMonotonicNow,
       foreground: foreground ?? leadFormForeground,
+      deadlineClock: deadlineClock ?? _elapsedSinceStart,
       channel: channel ?? mintBridgeChannel(),
       log: log ?? (_) {},
       valueProvider: valueProvider,
@@ -1009,6 +1025,14 @@ Future<void> leadFormStartQueued(LeadFormController controller) =>
 /// SDK-internal: whether [controller] is idle and waiting for a hidden place.
 bool leadFormIsIdle(LeadFormController controller) =>
     !controller._disposed && controller._state.value is LeadFormIdle;
+
+/// SDK-internal: [LeadFormView] reports whether [controller]'s view is attached
+/// and on screen.
+void leadFormViewOnScreen(LeadFormController controller, bool onScreen) {
+  if (controller._viewOnScreen == onScreen) return;
+  controller._viewOnScreen = onScreen;
+  controller._syncDeadlineClock();
+}
 
 /// SDK-internal: the id of the native view [controller] owns.
 String leadFormSurfaceId(LeadFormController controller) =>

@@ -473,7 +473,8 @@ LeadFormValueProvider.lookUpValues  method(Set<StandardAttributeKey> keys) -> Fu
 LeadFormValueProvider.new  constructor()
 LeadFormView  type : Diagnosticable, DiagnosticableTree, StatefulWidget, Widget
 LeadFormView.controller  field: LeadFormController (read)
-LeadFormView.new  constructor({Key? key, required LeadFormController controller})
+LeadFormView.gestureRecognizers  field: Set<Factory<OneSequenceGestureRecognizer>> (read)
+LeadFormView.new  constructor({Key? key, required LeadFormController controller, Set<Factory<OneSequenceGestureRecognizer>> gestureRecognizers})
 LeadFormVisible  type : LeadFormState
 LeadFormVisible.new  constructor()
 LeadGenerationExperience  type : InteractiveExperience

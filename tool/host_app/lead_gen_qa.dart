@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:admoai/admoai.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 /// The placement the Lead Generation QA round requests:
@@ -79,6 +81,10 @@ class _LeadGenQaScreenState extends State<LeadGenQaScreen>
   Creative? _creative;
   LeadFormController? _controller;
   bool _formShown = false;
+
+  // Inline: the form opens inside this scrolling list, as the README's inline
+  // card does, instead of a full-screen route.
+  bool _inline = false;
 
   @override
   void initState() {
@@ -247,8 +253,16 @@ class _LeadGenQaScreenState extends State<LeadGenQaScreen>
     }
     widget.sdk.fireClick(creative.tracking); // the SDK never fires it
     _formShown = true;
+    if (_inline) {
+      setState(() {});
+      return;
+    }
     await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => _QaFormSurface(controller: active),
+      builder: (routeContext) => _QaFormSurface(
+        controller: active,
+        inline: false,
+        onClose: () => Navigator.of(routeContext).maybePop(),
+      ),
     ));
     // The form is gone: by its close button, Back or the host's pop.
     _formShown = false;
@@ -265,9 +279,23 @@ class _LeadGenQaScreenState extends State<LeadGenQaScreen>
 
   @override
   void onRequestClose(LeadFormController controller) {
+    if (_inline) {
+      _closeInline();
+      return;
+    }
     // Pop the form's own route; maybePop() would run Back handling,
     // which the visible form intercepts.
     if (mounted && _formShown) Navigator.of(context).pop();
+  }
+
+  /// The inline card's own close: collapse it and release the form.
+  void _closeInline() {
+    final active = _controller;
+    if (!mounted || !_formShown || active == null) return;
+    _formShown = false;
+    active.setVisible(false);
+    unawaited(active.dispose());
+    setState(() {});
   }
 
   @override
@@ -317,6 +345,12 @@ class _LeadGenQaScreenState extends State<LeadGenQaScreen>
             }),
           ),
           SwitchListTile(
+            key: const Key('qa-inline'),
+            title: const Text('Inline (in this list)'),
+            value: _inline,
+            onChanged: _formShown ? null : (v) => setState(() => _inline = v),
+          ),
+          SwitchListTile(
             key: const Key('qa-optin'),
             title: const Text('Opt-in'),
             value: _optIn,
@@ -351,6 +385,18 @@ class _LeadGenQaScreenState extends State<LeadGenQaScreen>
           if (_requestError != null) Text('request failed: $_requestError'),
           const SizedBox(height: 8),
           _buildCreative(context),
+          if (_inline && _formShown && controller != null) ...[
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 480,
+              child: _QaFormSurface(
+                key: ValueKey(controller),
+                controller: controller,
+                inline: true,
+                onClose: _closeInline,
+              ),
+            ),
+          ],
           const SizedBox(height: 16),
           SelectableText(_requestJson, key: const Key('qa-request-json')),
         ],
@@ -402,9 +448,16 @@ class _LeadGenQaScreenState extends State<LeadGenQaScreen>
 /// The form on screen, as a full-screen route. It reports the
 /// real visibility to the controller, as the README's `_LeadFormRoute` does.
 class _QaFormSurface extends StatefulWidget {
-  const _QaFormSurface({required this.controller});
+  const _QaFormSurface({
+    super.key,
+    required this.controller,
+    required this.inline,
+    required this.onClose,
+  });
 
   final LeadFormController controller;
+  final bool inline;
+  final VoidCallback onClose;
 
   @override
   State<_QaFormSurface> createState() => _QaFormSurfaceState();
@@ -430,57 +483,67 @@ class _QaFormSurfaceState extends State<_QaFormSurface> {
     // The Scaffold resizes for the keyboard; the form draws its own close.
     // As in the README: a loading UI until the form is visible, Try again on a
     // retryable failure, and the route closes itself on a state that ends it.
-    return Scaffold(
-      body: SafeArea(
-        child: Stack(fit: StackFit.expand, children: [
-          LeadFormView(controller: widget.controller),
-          ValueListenableBuilder<LeadFormState>(
-            valueListenable: widget.controller.state,
-            builder: (context, state, _) {
-              final ended = state is LeadFormExpired ||
-                  state is LeadFormDisposed ||
-                  (state is LeadFormFailed && !state.retryable);
-              if (ended) {
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (mounted) Navigator.of(context).maybePop();
-                });
+    final body = Stack(fit: StackFit.expand, children: [
+      LeadFormView(
+        controller: widget.controller,
+        // Inside the list, a drag on the form scrolls the form.
+        gestureRecognizers: widget.inline
+            ? {
+                Factory<OneSequenceGestureRecognizer>(
+                    EagerGestureRecognizer.new)
               }
-              return switch (state) {
-                LeadFormVisible() ||
-                LeadFormSubmitting() ||
-                LeadFormSubmitted() =>
-                  const SizedBox.shrink(),
-                LeadFormFailed(retryable: true, :final errorCode) => ColoredBox(
-                    color: Theme.of(context).colorScheme.surface,
-                    child: Center(
-                      child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        Text('code: $errorCode'),
-                        TextButton(
-                          onPressed: () => unawaited(widget.controller.retry()),
-                          child: const Text('Try again'),
-                        ),
-                        TextButton(
-                          onPressed: () => Navigator.of(context).maybePop(),
-                          child: const Text('Close'),
-                        ),
-                      ]),
-                    ),
-                  ),
-                _ => ColoredBox(
-                    color: Theme.of(context).colorScheme.surface,
-                    child: Center(
-                      child: Column(mainAxisSize: MainAxisSize.min, children: [
-                        const CircularProgressIndicator(),
-                        const SizedBox(height: 12),
-                        Text('${state.runtimeType}'),
-                      ]),
-                    ),
-                  ),
-              };
-            },
-          ),
-        ]),
+            : const <Factory<OneSequenceGestureRecognizer>>{},
       ),
-    );
+      ValueListenableBuilder<LeadFormState>(
+        valueListenable: widget.controller.state,
+        builder: (context, state, _) {
+          final ended = state is LeadFormExpired ||
+              state is LeadFormDisposed ||
+              (state is LeadFormFailed && !state.retryable);
+          if (ended) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted) widget.onClose();
+            });
+          }
+          return switch (state) {
+            LeadFormVisible() ||
+            LeadFormSubmitting() ||
+            LeadFormSubmitted() =>
+              const SizedBox.shrink(),
+            LeadFormFailed(retryable: true, :final errorCode) => ColoredBox(
+                color: Theme.of(context).colorScheme.surface,
+                child: Center(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    Text('code: $errorCode'),
+                    TextButton(
+                      onPressed: () => unawaited(widget.controller.retry()),
+                      child: const Text('Try again'),
+                    ),
+                    TextButton(
+                      onPressed: widget.onClose,
+                      child: const Text('Close'),
+                    ),
+                  ]),
+                ),
+              ),
+            _ => ColoredBox(
+                color: Theme.of(context).colorScheme.surface,
+                child: Center(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    const CircularProgressIndicator(),
+                    const SizedBox(height: 12),
+                    Text('${state.runtimeType}'),
+                    TextButton(
+                      onPressed: widget.onClose,
+                      child: const Text('Close'),
+                    ),
+                  ]),
+                ),
+              ),
+          };
+        },
+      ),
+    ]);
+    return widget.inline ? body : Scaffold(body: SafeArea(child: body));
   }
 }

@@ -55,6 +55,9 @@ class ScriptedProvider implements LeadFormValueProvider {
 /// Timers on manual time: nothing fires until [advance] reaches it.
 class FakeTimers {
   var _now = 0;
+
+  /// The fake time, for the controller's deadline accounting.
+  Duration get now => Duration(milliseconds: _now);
   final _timers = <_FakeTimer>[];
 
   Timer create(Duration d, void Function() cb) {
@@ -220,6 +223,7 @@ class FakeRig extends FakePage {
       clock: clock ?? () => now,
       monotonic: monotonic,
       foreground: foreground ?? ValueNotifier<bool>(true),
+      deadlineClock: () => timers.now,
       log: logs.add,
       valueProvider: provider ?? NoPrefill(),
       fireTracking: fireTracking ?? fired.add,

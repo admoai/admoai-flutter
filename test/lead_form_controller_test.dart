@@ -11,7 +11,7 @@ import 'package:admoai/src/models/interactive_experience.dart'
 import 'package:admoai/src/utils/boot_clock.dart';
 import 'package:admoai/src/interactive/contract/bridge_messages.g.dart';
 import 'package:admoai/src/interactive/lead_form_controller.dart'
-    show leadFormActivation, leadFormSurfaceId;
+    show leadFormActivation, leadFormSurfaceId, leadFormViewOnScreen;
 import 'package:admoai/src/interactive/secure_form_surface.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -1194,6 +1194,9 @@ void main() {
       await r.controller.prepare();
       expect(r.state, const LeadFormFailed('surface_unavailable', false));
       expect(r.logs.join('\n'), isNot(contains('index.html')));
+      // The device stops declaring support: no more forms it cannot open.
+      expect(LeadFormSurface.isSupportedCached, isFalse);
+      expect(await LeadFormSurface.isSupported(), isFalse);
     });
 
     test('a message that cannot be posted fails closed', () async {
@@ -1323,7 +1326,10 @@ void main() {
       r.timers.advance(shipped.bridgeReadyTimeoutMs * 3);
       foreground.value = true;
       expect(r.state, isA<LeadFormPreparing>());
-      r.timers.advance(shipped.bridgeReadyTimeoutMs);
+      // It resumes with the time left, it does not start over.
+      r.timers.advance(shipped.bridgeReadyTimeoutMs - 5000 - 1);
+      expect(r.state, isA<LeadFormPreparing>());
+      r.timers.advance(1);
       expect(r.state, const LeadFormFailed('temporary_failure', true));
     });
 
@@ -1331,7 +1337,15 @@ void main() {
         'a ready form the app never shows fails retryably and shows again on retry',
         () async {
       final r = await readyToShow();
-      r.timers.advance(29999);
+      // Waiting off screen never fails: the bound counts on-screen time only.
+      r.timers.advance(60000);
+      expect(r.state, isA<LeadFormReadyToShow>());
+      leadFormViewOnScreen(r.controller, true);
+      r.timers.advance(20000);
+      leadFormViewOnScreen(r.controller, false);
+      r.timers.advance(60000);
+      leadFormViewOnScreen(r.controller, true);
+      r.timers.advance(9999);
       expect(r.state, isA<LeadFormReadyToShow>());
       r.timers.advance(1);
       expect(r.state, const LeadFormFailed('temporary_failure', true));

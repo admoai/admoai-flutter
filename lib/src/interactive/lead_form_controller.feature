@@ -340,7 +340,8 @@ Feature: An app prepares and opens a Lead Generation form through one controller
 
   Scenario: a ready form the app never shows fails retryably and shows again on retry
     Given a controller ready to show that the app has not shown
-    When the app does not show it within the visible bound
+    When its view is on screen for the visible bound without the app showing it
+    And time its view spent off screen does not count
     Then the controller has failed with a retryable error
     And a retry makes it ready to show again without loading the page again
 

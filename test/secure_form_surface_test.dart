@@ -277,6 +277,12 @@ void main() {
       expect(second.key, isNot(first.key));
       expect((second.creationParams as Map)['generation'],
           leadFormSurfaceGeneration(c.controller));
+      // The id of the replacement view, never the previous one: the native
+      // side answers an unknown id with an empty view.
+      expect((second.creationParams as Map)['id'],
+          leadFormSurfaceId(c.controller));
+      expect((second.creationParams as Map)['id'],
+          isNot((first.creationParams as Map)['id']));
       await tester.pumpWidget(const SizedBox());
       debugDefaultTargetPlatformOverride = null;
       await tester.runAsync(c.controller.dispose);
