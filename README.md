@@ -246,9 +246,11 @@ SDK's own scope, and never throw into the caller. Network failures are logged, n
 surfaced — so there is no return value to retry on. If you need a retry, call the
 method again with the same `Tracking` object; the identical URL is re-fired.
 
-Each beacon is attempted **once**: the Flutter SDK does not retry a failed beacon
-for any format (native, video, Sponsored Pin, Journey, carousel, Lead Generation
-form events), whereas the native Android SDK retries failed beacons. On a flaky
+Each beacon your app fires is attempted **once**: the Flutter SDK does not retry a
+failed beacon for any format (native, video, Sponsored Pin, Journey, carousel),
+whereas the native Android SDK retries failed beacons. The Lead Generation form's own
+events are the exception: the SDK fires them with three attempts (see the tracking
+table in [Lead Generation forms](#lead-generation-forms)). On a flaky
 connection a Flutter app can therefore count fewer events than a native Android
 app for the same traffic. A retry across all formats is tracked in
 [admoai-flutter#139](https://github.com/admoai/admoai-flutter/issues/139).
@@ -1387,7 +1389,7 @@ READMEs. Behaviour is the same in all three; differences are named where they ex
 | Import | `import 'package:admoai/admoai.dart';` |
 | API version | `SDKConfig(apiVersion: '2025-11-01')`, or later. Without it the engine serves no Lead Generation ads, and the SDK logs a warning when you opt in without one |
 | Flutter / Dart | Flutter 3.27 or later, Dart 3.6 or later |
-| iOS | iOS 14 or later. The pod declares `platform :ios, '14.0'`; set the same in your `ios/Podfile` |
+| iOS | iOS 14 or later. The pod declares `platform :ios, '14.0'`: set `platform :ios, '14.0'` (or later) in your `ios/Podfile` and the Runner target's deployment target (`IPHONEOS_DEPLOYMENT_TARGET`) to 14.0 or later |
 | Android | `minSdk 21`, `compileSdk 35`. The SDK adds `androidx.webkit:webkit:1.12.1` |
 | Android network | Your release `AndroidManifest.xml` must declare `<uses-permission android:name="android.permission.INTERNET"/>`. Flutter's template adds it only to the debug and profile manifests |
 | Device | Support is declared only on a device that can host the form: an Android WebView with web message listeners, or iOS 14. Other devices are never served a form they cannot open |
@@ -1404,6 +1406,8 @@ inline (inside your card; your card draws the close button). It compiles as writ
 import 'dart:async';
 
 import 'package:admoai/admoai.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -1484,10 +1488,22 @@ class LeadAd extends StatefulWidget {
   State<LeadAd> createState() => _LeadAdState();
 }
 
-class _LeadAdState extends State<LeadAd> implements LeadFormHost {
+class _LeadAdState extends State<LeadAd>
+    with AutomaticKeepAliveClientMixin
+    implements LeadFormHost {
+  /// The impression fires once per served creative, even when a lazy list
+  /// builds this card again as it scrolls back.
+  static final Expando<bool> _impressed = Expando<bool>();
+
   LeadFormController? _controller;
   bool _formShown = false; // inline: the card is expanded
-  bool _routeOpen = false; // full screen: the route is pushed
+  Route<void>? _route; // full screen: this ad's own form route
+  NavigatorState? _navigator;
+
+  // An opened inline form stays alive while its card scrolls out of a lazy
+  // list, so the viewer's answers survive. Or keep the controller above the list.
+  @override
+  bool get wantKeepAlive => _formShown;
 
   @override
   void initState() {
@@ -1519,48 +1535,59 @@ class _LeadAdState extends State<LeadAd> implements LeadFormHost {
     _controller = controller;
     controller?.state.addListener(_onState);
     unawaited(controller?.prepare()); // optional prewarm: the tap opens faster
+    final creative = widget.creative;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) widget.sdk.fireImpression(widget.creative.tracking);
+      if (!mounted || _impressed[creative] == true) return;
+      _impressed[creative] = true;
+      widget.sdk.fireImpression(creative.tracking);
     });
+    _onState(); // a creative already expired ends after this frame
   }
 
-  /// States that end this ad: close what is shown and let the ad go.
+  /// States that end this ad: close what is shown and let the ad go. Never
+  /// while Flutter builds (this runs from initState and didUpdateWidget too):
+  /// after the frame, and only for the controller that reached that state.
   void _onState() {
-    final state = _controller?.state.value;
+    final controller = _controller;
+    final state = controller?.state.value;
     final ended = state is LeadFormExpired ||
         state is LeadFormDisposed ||
         (state is LeadFormFailed && !state.retryable);
-    if (ended) _finish();
+    if (!ended) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && identical(_controller, controller)) _finish();
+    });
   }
 
   void _onTap() {
     final controller = _controller;
-    if (controller == null || _formShown || _routeOpen) return;
+    if (controller == null || _formShown || _route != null) return;
     // Open first, then read the state: fire the click only if a form will open.
     unawaited(controller.open());
     final state = controller.state.value;
     if (state is LeadFormExpired ||
         state is LeadFormDisposed ||
         (state is LeadFormFailed && !state.retryable)) {
-      return; // _onState already finished the ad
+      return; // _onState finishes the ad
     }
     widget.sdk.fireClick(widget.creative.tracking); // once per tap; the SDK never does
     if (widget.presentation == LeadFormPresentation.inline) {
       setState(() => _formShown = true);
-    } else {
-      _routeOpen = true;
-      unawaited(Navigator.of(context)
-          .push(MaterialPageRoute<void>(
-              builder: (_) =>
-                  LeadFormScreen(controller: controller, onClose: _finish)))
-          .then((_) {
-        // Popped by the form's close button, the system back or a swipe. A route
-        // that belonged to a replaced controller leaves the new one alone.
-        if (!identical(_controller, controller)) return;
-        _routeOpen = false;
-        _finish();
-      }));
+      updateKeepAlive();
+      return;
     }
+    final navigator = Navigator.of(context);
+    final route = MaterialPageRoute<void>(
+        builder: (_) => LeadFormScreen(controller: controller, onClose: _finish));
+    _navigator = navigator;
+    _route = route;
+    unawaited(navigator.push(route).then((_) {
+      // Popped by the form's close button, the system back or a swipe. A route
+      // this ad already closed, or one of a replaced controller, does nothing.
+      if (!identical(_route, route)) return;
+      _route = null;
+      _finish();
+    }));
   }
 
   // The form asks to close: its close button (full screen), "Not now", the end
@@ -1580,39 +1607,44 @@ class _LeadAdState extends State<LeadAd> implements LeadFormHost {
   void _finish() {
     if (_controller == null) return;
     _release();
-    if (mounted) setState(() {});
+    if (mounted) {
+      setState(() {});
+      updateKeepAlive();
+    }
     widget.onFinished();
   }
 
-  /// Closes what is shown and disposes the controller.
+  /// Closes what is shown, this ad's own route included, and disposes the
+  /// controller.
   void _release() {
     final controller = _controller;
-    if (controller == null) return;
     _controller = null;
+    _formShown = false;
+    final route = _route;
+    final navigator = _navigator;
+    _route = null;
+    if (route != null && navigator != null) {
+      // Only this ad's route, whatever is on top; after the frame, because this
+      // can run while Flutter builds.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (route.isActive) navigator.removeRoute(route);
+      });
+    }
+    if (controller == null) return;
     controller.state.removeListener(_onState);
     controller.setVisible(false);
-    if (_routeOpen && mounted) {
-      _routeOpen = false;
-      // After the frame: this can run while Flutter builds (didUpdateWidget).
-      // The route's .then() then finds nothing left to do.
-      final navigator = Navigator.of(context);
-      WidgetsBinding.instance.addPostFrameCallback((_) => navigator.pop());
-    }
-    _formShown = false;
     unawaited(controller.dispose());
   }
 
   @override
   void dispose() {
-    final controller = _controller;
-    _controller = null;
-    controller?.state.removeListener(_onState);
-    unawaited(controller?.dispose());
+    _release(); // also closes an open full-screen form
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    super.build(context); // keeps an opened inline card alive
     final controller = _controller;
     return Card(
       child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -1627,8 +1659,16 @@ class _LeadAdState extends State<LeadAd> implements LeadFormHost {
         ),
         if (_formShown && controller != null)
           SizedBox(
-              height: 480,
-              child: LeadFormFrame(controller: controller, onClose: _finish)),
+            height: 480,
+            child: LeadFormFrame(
+              controller: controller,
+              onClose: _finish,
+              // In a scrolling list, a drag on the form scrolls the form.
+              gestureRecognizers: {
+                Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new)
+              },
+            ),
+          ),
       ]),
     );
   }
@@ -1655,10 +1695,15 @@ class LeadFormScreen extends StatelessWidget {
 /// retryable failure, and Close in every state. Tells the controller when it
 /// is on screen.
 class LeadFormFrame extends StatefulWidget {
-  const LeadFormFrame(
-      {super.key, required this.controller, required this.onClose});
+  const LeadFormFrame({
+    super.key,
+    required this.controller,
+    required this.onClose,
+    this.gestureRecognizers = const <Factory<OneSequenceGestureRecognizer>>{},
+  });
   final LeadFormController controller;
   final VoidCallback onClose;
+  final Set<Factory<OneSequenceGestureRecognizer>> gestureRecognizers;
 
   @override
   State<LeadFormFrame> createState() => _LeadFormFrameState();
@@ -1673,7 +1718,10 @@ class _LeadFormFrameState extends State<LeadFormFrame> {
   void initState() {
     super.initState();
     _lifecycle = AppLifecycleListener(onStateChange: (state) {
-      _appResumed = state == AppLifecycleState.resumed;
+      // As the SDK counts it: inactive (a system dialog, an unfocused window) is
+      // still the foreground; hidden and paused are not.
+      _appResumed = state == AppLifecycleState.resumed ||
+          state == AppLifecycleState.inactive;
       _report();
     });
   }
@@ -1703,7 +1751,10 @@ class _LeadFormFrameState extends State<LeadFormFrame> {
 
   @override
   Widget build(BuildContext context) => Stack(fit: StackFit.expand, children: [
-        LeadFormView(controller: widget.controller),
+        LeadFormView(
+          controller: widget.controller,
+          gestureRecognizers: widget.gestureRecognizers,
+        ),
         ValueListenableBuilder<LeadFormState>(
           valueListenable: widget.controller.state,
           builder: (context, state, _) => switch (state) {
@@ -1872,7 +1923,7 @@ On the viewer's tap, in this order:
    - **Your loading UI always offers Close.** Before the form is visible it draws no close button of its own.
 5. Call `controller.setVisible(true)` as soon as the screen with the view is on screen, even while your loading UI covers it, and `setVisible(false)` when it is not: the card collapsed, another route on top, the app in the background.
    - The SDK tells the form it is visible only once the form is ready, so a ready form goes `LeadFormVisible` at once.
-   - A form that is ready but not shown within 30 seconds of foreground time fails with `temporary_failure`, retryable. `retry()` shows it again without loading it again.
+   - A form that is ready, with its view on screen, but not reported visible within 30 seconds fails with `temporary_failure`, retryable; `retry()` shows it again without loading it again. Only time with the view attached and on screen, and the app in the foreground, counts: a form that waits off screen never fails this way.
    - **Visibility is yours to report on Flutter and Android.** The iOS SDK reports it by itself.
    - Form Open is counted only on real visibility. Without `setVisible(true)` the form stays hidden and nothing is counted.
 
@@ -1920,7 +1971,7 @@ told and does nothing.
 | The form's "Not now" | `onRequestClose` | Close and `dispose()` |
 | After a submission, the confirmation's close | `onRequestClose` | Close and `dispose()` |
 | System back (Android). `LeadFormView` hands it to the form, which goes back one stage, or asks to close on its first stage and on Confirmation | `onRequestClose` only when the form asks | Close and `dispose()` on `onRequestClose`; never on back itself |
-| A back swipe or back gesture that pops your route (iOS edge swipe, Android predictive back) | Nothing: your route's `push(...)` future completes | `dispose()` |
+| A back swipe or back gesture that pops your route (iOS edge swipe, Android predictive back) before the form is visible | Nothing: your route's `push(...)` future completes | `dispose()`. While the form is visible, `LeadFormView` keeps the route (the iOS edge swipe is off and Android's Back goes to the form), so the form's own close is the way out |
 | Your loading UI's Close, before the form is visible (full screen and inline) | n/a | `setVisible(false)`, remove the view, `dispose()` |
 | Your own close control (inline cards draw their own) | n/a | `setVisible(false)`, remove the view, `dispose()`. Not while `LeadFormSubmitting` |
 | The SDK closes it: `setUserConfig` with another user id, `disableInteractiveExperiences()`, a new provider, `disposeAllLeadForms()`, `sdk.dispose()` | `state` becomes `LeadFormDisposed` | Remove the view and the ad |
@@ -2005,6 +2056,8 @@ Journey rules (see [Journey Ads](#journey-ads)):
 
 - **Rotation and rebuilds.** The controller owns the native view, and `LeadFormView` only attaches it. A rebuild or a rotation never reloads the form or loses what the viewer typed. Keep the controller in a `State` (or your own model) that outlives the rebuild.
 - **Process death.** A form does not survive it. Request a new ad when your app comes back.
+- **Inside a scrolling list.** Pass `gestureRecognizers: {Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new)}` to `LeadFormView` (as the inline quick start does), or a drag on the form scrolls the list instead of the form and the lower fields stay out of reach.
+- **Lazy lists.** A list disposes a card that scrolls away, and with it an opened inline form and what the viewer typed. Keep the opened card alive (the quick start uses `AutomaticKeepAliveClientMixin`), or keep the controller above the list. Fire the impression once per served ad, not once per build.
 - **Keyboard and insets.** These are yours:
   - full screen: put the view in a `Scaffold` (it resizes for the keyboard) and a `SafeArea`;
   - inline: give it a fixed height and keep the card above the keyboard.
@@ -2012,7 +2065,8 @@ Journey rules (see [Journey Ads](#journey-ads)):
 - **What the secure surface guarantees.**
   - Only the form's own address loads, and only its own origin can talk to your app.
   - No popups, no navigation away, and no file or content access.
-  - No prompt can come from the form: camera, microphone, location, motion and file requests are refused, JavaScript dialogs are answered without any UI, and there is no long-press menu or link preview.
+  - No prompt can come from the form: camera, microphone, location, motion and file requests are refused, and JavaScript dialogs are answered without any UI.
+  - No link menu or link preview. On Android, the text selection toolbar keeps copy and paste but offers no Share, Web search or text-processing apps.
   - Waiting times count only while your app is in the foreground: a viewer who switches apps while the form loads does not come back to a failure. The 15-minute deadline is the server's and keeps running.
   - On iOS, no website data is kept; on Android it has its own profile where the device supports one.
   - The SDK never logs the preparation token, a value or a tracking URL.

@@ -1,4 +1,4 @@
-## 0.9.0
+## 0.9.0 - 2026-12-03
 
 ### Added
 
@@ -25,7 +25,7 @@
     - Forms are disposed on a user change, disable, a new provider, `disposeAllLeadForms()` and `AdMoai.dispose()`.
     - A controller dropped without `dispose()` releases its native view.
   - **Secure surface.**
-    - No camera, microphone, location, motion, file or JavaScript dialog prompt, and no long-press menu or link preview.
+    - No camera, microphone, location, motion, file or JavaScript dialog prompt, and no link menu or link preview; on Android the text selection toolbar has no Share, Web search or text-processing apps.
     - The form's own origin only, main frame only.
     - No popups and no file or content access.
     - A navigation away ends the form with `navigation_blocked`, on Android and iOS alike.
@@ -35,6 +35,9 @@
 - Platform suite: the secure form surface scenarios run on a real Android WebView in CI (`interactive-instrumented.yml`). Their fixture hook exists only in the plugin's debug build.
 
 ### Changed
+
+- **Breaking: the iOS minimum is now 14.0** (was 12.0): the pod and the Swift package declare it, because the form needs iOS 14. Set `platform :ios, '14.0'` in your Podfile and the Runner target's deployment target to 14.0 or later. Android's minimum stays `minSdk 21`.
+- `LeadFormView` takes `gestureRecognizers`, so a form inside a scrolling list can scroll.
 
 - `AdMoai.userConfig` is now a getter and a setter (source-compatible). Setting a different user id disposes every Lead Generation form.
 - `pubspec.yaml` states the real Flutter floor (`>=3.27.0`) instead of `>=1.17.0`.
