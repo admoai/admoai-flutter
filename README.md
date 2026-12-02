@@ -2,8 +2,8 @@
 
 [![pub package](https://img.shields.io/pub/v/admoai.svg)](https://pub.dev/packages/admoai)
 [![Platform](https://img.shields.io/badge/platform-iOS%20%7C%20Android-blue.svg)](https://pub.dev/packages/admoai)
-[![Dart](https://img.shields.io/badge/Dart-3.0%2B-blue.svg)](https://dart.dev)
-[![Flutter](https://img.shields.io/badge/Flutter-3.0%2B-blue.svg)](https://flutter.dev)
+[![Dart](https://img.shields.io/badge/Dart-3.6%2B-blue.svg)](https://dart.dev)
+[![Flutter](https://img.shields.io/badge/Flutter-3.27%2B-blue.svg)](https://flutter.dev)
 [![Conventional Commits](https://img.shields.io/badge/Conventional%20Commits-1.0.0-yellow.svg)](https://conventionalcommits.org)
 
 AdMoai Flutter SDK is a cross-platform advertising solution that enables seamless integration of native and video ads into Flutter applications. The SDK provides a robust API for requesting and displaying various ad formats with advanced targeting capabilities.
@@ -21,7 +21,7 @@ AdMoai Flutter SDK is a cross-platform advertising solution that enables seamles
   Read [Sponsored Pin Locations](#sponsored-pin-locations) before integrating: the SDK
   renders nothing and never infers that a pin was seen, so the measurement contract is
   yours to honour
-- **Lead Generation** - A native creative that opens a hosted lead form in an SDK-owned secure web view; read [Lead Generation](#lead-generation) (requires `apiVersion: "2025-11-01"`)
+- **Lead Generation** - A native creative that opens a hosted lead form in an SDK-owned secure web view; read [Lead Generation forms](#lead-generation-forms) (requires `apiVersion: "2025-11-01"`)
 - **Rich Targeting** - Geo, current-location, destination, and custom key-value targeting
 - **GDPR Compliance** - Built-in user consent management
 - **Event Tracking** - Impressions, clicks, video quartiles, and custom events
@@ -43,7 +43,7 @@ Add this to your package's pubspec.yaml file:
 
 ```yaml
 dependencies:
-  admoai: ^0.8.0
+  admoai: ^0.9.0
 ```
 
 Then run:
@@ -236,7 +236,8 @@ and `creative.metadata?.skipOffsetSeconds` (`int?`) directly.
 
 ## Event Tracking
 
-**The SDK never fires anything automatically.** You call a `fire*` method when the
+**The SDK never fires anything automatically, except the Lead Generation form's own events**
+(see [Lead Generation forms](#lead-generation-forms)). You call a `fire*` method when the
 event happens in your UI. Each one fires the exact URL the server returned,
 verbatim — never parse, rebuild, or append to a tracking URL; the identity is
 inside the opaque `?e=` token.
@@ -246,9 +247,11 @@ SDK's own scope, and never throw into the caller. Network failures are logged, n
 surfaced — so there is no return value to retry on. If you need a retry, call the
 method again with the same `Tracking` object; the identical URL is re-fired.
 
-Each beacon is attempted **once**: the Flutter SDK does not retry a failed beacon
-for any format (native, video, Sponsored Pin, Journey, carousel, Lead Generation
-form events), whereas the native Android SDK retries failed beacons. On a flaky
+Each beacon your app fires is attempted **once**: the Flutter SDK does not retry a
+failed beacon for any format (native, video, Sponsored Pin, Journey, carousel),
+whereas the native Android SDK retries failed beacons. The Lead Generation form's own
+events are the exception: the SDK fires them with three attempts (see the tracking
+table in [Lead Generation forms](#lead-generation-forms)). On a flaky
 connection a Flutter app can therefore count fewer events than a native Android
 app for the same traffic. A retry across all formats is tracked in
 [admoai-flutter#139](https://github.com/admoai/admoai-flutter/issues/139).
@@ -1362,622 +1365,777 @@ eligible for that placement.
 **Does any of this fan out third-party trackers?** No. Third-party trackers stay at the creative
 level and are not duplicated per pin.
 
-## Lead Generation
+## Lead Generation forms
 
 A Lead Generation ad is a **native creative that your app renders**. When the viewer taps it, a
-hosted form opens inside an SDK-owned secure web view. The form handles its own stages, validation,
-submission and confirmation. Your app never sees what the viewer typed and never implements a
-JavaScript bridge: you draw the creative, fire the creative's impression and click, and place the
-form view where you want it.
+form hosted by Admoai opens inside a secure web view that the SDK owns. The form handles its own
+stages, validation, submission and confirmation. Your app never sees what the viewer typed and
+never writes a JavaScript bridge. Your app:
 
-### What you need
+- draws the creative;
+- fires the creative's impression and its one click;
+- places the form view;
+- says when the form is on screen;
+- closes the form when asked;
+- opens two links (the privacy policy and, after a submission, the advertiser's website).
 
-- **`apiVersion: "2025-11-01"` in `SDKConfig`**, as in [Quick Start](#1-initialize-the-sdk). Without
-  it the engine does not serve Lead Generation, and the SDK logs a warning when you opt in without
-  one.
-- **Android**: the SDK adds `androidx.webkit` and advertises Lead Generation support **only when the
-  device's WebView supports it**, so you are never served an ad the device cannot open.
-- **iOS 14 or later.** Below that the SDK does not advertise support.
-- **`url_launcher`** (or any way to open a browser) in your own `pubspec.yaml`: the form asks your
-  app to open the privacy policy and the advertiser's website. It is your dependency, not the SDK's.
+The same section exists, with the same headings in the same order, in the iOS and Android SDK
+READMEs. Behaviour is the same in all three; differences are named where they exist.
 
-### 1. Opt in, with or without prefill
+### What it is and what you need
 
-The SDK declares support to the engine only after your app calls `enableInteractiveExperiences` with
-a `LeadFormValueProvider`. The provider answers one question: which of the viewer's details could
-your app fill in for the form?
-
-```dart
-import 'package:admoai/admoai.dart';
-
-/// What the app already holds about the signed-in rider, from its own memory.
-class RiderProfile {
-  const RiderProfile({
-    required this.fullName,
-    required this.email,
-    required this.phone,
-  });
-
-  final String fullName;
-  final String email;
-  final String phone;
-}
-
-/// With prefill: offers full name, email and phone for the current rider.
-class RiderPrefillProvider implements LeadFormValueProvider {
-  RiderPrefillProvider(this.currentRider);
-
-  /// Returns the rider who is signed in right now, or null when nobody is.
-  final RiderProfile? Function() currentRider;
-
-  @override
-  Set<StandardAttributeKey> get availableKeys => const {
-        StandardAttributeKey.fullName,
-        StandardAttributeKey.email,
-        StandardAttributeKey.phone,
-      };
-
-  @override
-  Future<Map<StandardAttributeKey, String>> lookUpValues(
-    Set<StandardAttributeKey> keys,
-  ) async {
-    final rider = currentRider();
-    if (rider == null) return const {};
-    final all = {
-      StandardAttributeKey.fullName: rider.fullName,
-      StandardAttributeKey.email: rider.email,
-      StandardAttributeKey.phone: rider.phone,
-    };
-    return {
-      for (final entry in all.entries)
-        if (keys.contains(entry.key)) entry.key: entry.value,
-    };
-  }
-}
-
-/// Without prefill: the form opens empty and the viewer types everything.
-class NoPrefillProvider implements LeadFormValueProvider {
-  @override
-  Set<StandardAttributeKey> get availableKeys => const <StandardAttributeKey>{};
-
-  @override
-  Future<Map<StandardAttributeKey, String>> lookUpValues(
-    Set<StandardAttributeKey> keys,
-  ) async =>
-      const {};
-}
-
-Future<AdMoai> startAdMoai(RiderProfile? Function() currentRider) async {
-  final sdk = await AdMoai.initialize(
-    config: SDKConfig(baseUrl: 'https://your-decision-engine.example.com',
-        apiVersion: '2025-11-01'),
-  );
-  sdk.enableInteractiveExperiences(RiderPrefillProvider(currentRider));
-  // Or: sdk.enableInteractiveExperiences(NoPrefillProvider());
-  return sdk;
-}
-```
-
-How the two directions work, and what the SDK guarantees:
-
-- **Keys only in the request.** The decision request carries the list of keys from `availableKeys`
-  (for example `fullName`, `email`, `phone`), never a value. An empty set is valid: you are saying
-  "I host the form, I cannot prefill".
-- **Values only after the viewer taps.** `lookUpValues` is called only after the viewer opened a
-  form and it activated, and only with the standard keys that form asked for. Answer from what the app
-  already holds in memory; do not call a server.
-- **The timeout.** If your answer takes longer than the lookup time (1.5 seconds today, set by the
-  shared contract), throws, or arrives after the form was disposed, the SDK ignores it and the form
-  opens empty. The viewer is never blocked.
-- **Invalid values are dropped.** Blank values, values over the length bound and a `gender` outside
-  the form's options are left out; the form validates everything else. The SDK never logs a value and
-  does not keep it after handing it to the form.
-- `disableInteractiveExperiences()` withdraws the opt-in. Passing a different provider to
-  `enableInteractiveExperiences` replaces the first and closes the forms opened with it.
-
-### 2. Request ads and find the Lead Generation creative
-
-Request ads as you always do. A creative with a form carries `creative.interactiveExperience`:
-
-| Value | Meaning |
+| Need | Value |
 |---|---|
-| `LeadGenerationExperience` | A Lead Generation form. It exposes `formId`, `formInstanceId`, `preparedVersionId`, `prefillAttributeKeys` and `expiresAt`. |
-| `UnsupportedInteractiveExperience` | An interactive experience this SDK does not understand, or a malformed one. **Do not show it as tappable.** Render it as an ordinary ad or skip it. |
-| `null` | An ordinary creative. |
+| Package | `admoai: ^0.9.0` in `pubspec.yaml` (0.9.0 is the first version with Lead Generation forms) |
+| Import | `import 'package:admoai/admoai.dart';` |
+| API version | `SDKConfig(apiVersion: '2025-11-01')`, or later. Without it the engine serves no Lead Generation ads, and the SDK logs a warning when you opt in without one |
+| Flutter / Dart | Flutter 3.27 or later, Dart 3.6 or later |
+| iOS | iOS 14 or later. The pod declares `platform :ios, '14.0'`: set `platform :ios, '14.0'` (or later) in your `ios/Podfile` and the Runner target's deployment target (`IPHONEOS_DEPLOYMENT_TARGET`) to 14.0 or later |
+| Android | `minSdk 21`, `compileSdk 35`. The SDK adds `androidx.webkit:webkit:1.12.1` |
+| Android network | Your release `AndroidManifest.xml` must declare `<uses-permission android:name="android.permission.INTERNET"/>`. Flutter's template adds it only to the debug and profile manifests |
+| Device | Support is declared only on a device that can host the form: an Android WebView with web message listeners, or iOS 14. Other devices are never served a form they cannot open |
+| Links | A way to open a URL outside the form, for example [`url_launcher`](https://pub.dev/packages/url_launcher) in your own `pubspec.yaml`. It is your dependency, not the SDK's |
 
-```dart
-import 'package:admoai/admoai.dart';
+### Quick start
 
-Future<Creative?> loadLeadGenerationCreative(AdMoai sdk) async {
-  final request =
-      sdk.createRequestBuilder().addPlacement(key: 'ride_summary').build();
-  final response = await sdk.requestAds(request);
-  final decision = response.body.data?.firstOrNull;
-  if (decision == null || decision.isNoAd) return null;
-  for (final creative in decision.creatives ?? const <Creative>[]) {
-    switch (creative.interactiveExperience) {
-      case LeadGenerationExperience():
-        return creative;
-      case UnsupportedInteractiveExperience():
-      case null:
-        continue;
-    }
-  }
-  return null;
-}
-```
-
-### 3. Render the creative and fire the impression
-
-The creative is yours to draw, from `creative.contents`, like any native format. Fire the impression
-the way you do today, when the ad is on screen: `sdk.fireImpression(creative.tracking)`. The
-examples below do it after the first frame.
-
-### 4. Create the controller and prepare it early
-
-`sdk.createLeadFormController(creative, presentation:, host:)` returns a `LeadFormController`. It
-returns **`null`** when the app has not opted in, the device cannot host the form, or the creative has
-no usable form: in every case, **do not offer the form** and render the creative as an ordinary ad.
-
-Call `prepare()` as soon as the ad is shown. It loads the form hidden, so the tap that follows opens
-it quickly. Create **one controller per served creative**.
-
-`FormPresentation.inline` is for a form that sits inside your own card; `FormPresentation.fullScreen`
-is for a form that fills a screen (a route). Tell the controller which one you use, because it
-changes who draws the close button.
-
-### 5. On tap: fire the click, `open()`, show `LeadFormView`
-
-The SDK **never fires the creative's click for you**. On the tap, call
-`sdk.fireClick(creative.tracking)` once, then `controller.open()`, then put
-`LeadFormView(controller: controller)` on screen.
-
-`LeadFormView` shows the native view the controller owns; a rebuild never recreates it or loses what
-the viewer typed. Keyboard, insets and scrolling are **yours**: give the view a height inline, and put
-it in a `Scaffold` full screen so the keyboard resizes it.
-
-- **Full screen**: the form shows its **own close button**. It asks your app to close through
-  `LeadFormHost.onRequestClose`.
-- **Inline**: the form draws no close button. Closing is your card's job (collapse it, then dispose).
-
-**Inline, inside the card**
+One complete integration: it opts in with prefill, requests an ad, renders it, prewarms the form,
+handles the tap, shows a loading UI, reacts to every state, closes the form on every path and opens
+the links. `presentation` chooses full screen (a route; the form draws its own close button) or
+inline (inside your card; your card draws the close button). It compiles as written.
 
 ```dart
 import 'dart:async';
 
 import 'package:admoai/admoai.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-class InlineLeadCard extends StatefulWidget {
-  const InlineLeadCard({super.key, required this.sdk, required this.creative});
+/// 1. What your app already knows about the signed-in user, kept in memory.
+class Profile {
+  const Profile({required this.fullName, required this.email});
+  final String fullName;
+  final String email;
+}
+
+/// 2. The provider: which Standard keys you can fill, and their values on demand.
+class ProfileValues implements LeadFormValueProvider {
+  ProfileValues(this.currentProfile);
+
+  /// The signed-in user's profile, or null when nobody is signed in.
+  final Profile? Function() currentProfile;
+
+  @override
+  Set<StandardAttributeKey> get availableKeys => currentProfile() == null
+      ? const <StandardAttributeKey>{}
+      : const {StandardAttributeKey.fullName, StandardAttributeKey.email};
+
+  @override
+  Future<Map<StandardAttributeKey, String>> lookUpValues(
+      Set<StandardAttributeKey> keys) async {
+    final profile = currentProfile();
+    if (profile == null) return const {};
+    return {
+      if (keys.contains(StandardAttributeKey.fullName))
+        StandardAttributeKey.fullName: profile.fullName,
+      if (keys.contains(StandardAttributeKey.email))
+        StandardAttributeKey.email: profile.email,
+    };
+  }
+}
+
+/// 3. Start the SDK once, opt in, and request an ad.
+Future<AdMoai> startSdk(Profile? Function() currentProfile) async {
+  final sdk = await AdMoai.initialize(
+    config: SDKConfig(
+      baseUrl: 'https://your-decision-engine.example.com',
+      apiVersion: '2025-11-01', // Lead Generation needs 2025-11-01 or later
+    ),
+  );
+  sdk.enableInteractiveExperiences(ProfileValues(currentProfile));
+  return sdk;
+}
+
+Future<Creative?> requestLeadAd(AdMoai sdk, String placement) async {
+  final request = sdk.createRequestBuilder().addPlacement(key: placement).build();
+  final response = await sdk.requestAds(request);
+  final decision = response.body.data?.firstOrNull;
+  if (decision == null || decision.isNoAd) return null;
+  return decision.creatives?.firstOrNull;
+}
+
+/// 4. The ad: your own native card. A Lead Generation creative opens its form on
+/// tap, inline (inside the card) or full screen (a route).
+class LeadAd extends StatefulWidget {
+  const LeadAd({
+    super.key,
+    required this.sdk,
+    required this.creative,
+    this.presentation = LeadFormPresentation.fullScreen,
+    this.inViewport = true,
+    required this.onFinished,
+  });
 
   final AdMoai sdk;
   final Creative creative;
+  final LeadFormPresentation presentation;
+
+  /// Inline in a scrolling list: whether this card is in the viewport, from
+  /// your own visibility detector. A kept-alive card scrolled away is still
+  /// mounted; while this is false its form takes no Back and is not shown.
+  final bool inViewport;
+
+  /// Called when this ad must leave the screen: the form closed, expired, failed
+  /// for good, or the SDK closed it. Remove the ad or request a new one; never
+  /// open the same creative again.
+  final VoidCallback onFinished;
 
   @override
-  State<InlineLeadCard> createState() => _InlineLeadCardState();
+  State<LeadAd> createState() => _LeadAdState();
 }
 
-class _InlineLeadCardState extends State<InlineLeadCard>
+class _LeadAdState extends State<LeadAd>
+    with AutomaticKeepAliveClientMixin
     implements LeadFormHost {
+  /// The impression fires once per served creative, even when a lazy list
+  /// builds this card again as it scrolls back.
+  static final Expando<bool> _impressed = Expando<bool>();
+
   LeadFormController? _controller;
-  bool _expanded = false;
+  bool _formShown = false; // inline: the card is expanded
+  Route<void>? _route; // full screen: this ad's own form route
+  NavigatorState? _navigator;
+
+  // An opened inline form stays alive while its card scrolls out of a lazy
+  // list, so the viewer's answers survive. Or keep the controller above the list.
+  @override
+  bool get wantKeepAlive => _formShown;
 
   @override
   void initState() {
     super.initState();
-    _startController();
+    _start();
   }
 
-  void _startController() {
-    _controller = widget.sdk.createLeadFormController(
+  // Flutter reuses this State when the parent passes another creative: the old
+  // controller belongs to the old creative, so release it and start again.
+  @override
+  void didUpdateWidget(LeadAd oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.creative != widget.creative ||
+        oldWidget.sdk != widget.sdk ||
+        oldWidget.presentation != widget.presentation) {
+      _release();
+      _start();
+    }
+  }
+
+  void _start() {
+    // Null when the app did not opt in, the device cannot host the form, or the
+    // creative carries no usable form: show the creative as an ordinary ad.
+    final controller = widget.sdk.createLeadFormController(
       widget.creative,
-      presentation: FormPresentation.inline,
+      presentation: widget.presentation,
       host: this,
     );
-    unawaited(_controller?.prepare());
+    _controller = controller;
+    controller?.state.addListener(_onState);
+    unawaited(controller?.prepare()); // optional prewarm: the tap opens faster
+    final creative = widget.creative;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) widget.sdk.fireImpression(widget.creative.tracking);
+      if (!mounted || _impressed[creative] == true) return;
+      _impressed[creative] = true;
+      widget.sdk.fireImpression(creative.tracking);
     });
+    _onState(); // a creative already expired ends after this frame
   }
 
-  @override
-  void didUpdateWidget(InlineLeadCard oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    // Flutter reuses this State for a new creative: the old controller belongs
-    // to the old creative, so release it and start one for the new one.
-    if (oldWidget.creative != widget.creative ||
-        oldWidget.sdk != widget.sdk) {
-      final old = _controller;
-      _controller = null;
-      _expanded = false;
-      if (old != null) {
-        old.setVisible(false);
-        unawaited(old.dispose());
-      }
-      _startController();
-    }
+  /// States that end this ad: close what is shown and let the ad go. Never
+  /// while Flutter builds (this runs from initState and didUpdateWidget too):
+  /// after the frame, and only for the controller that reached that state.
+  void _onState() {
+    final controller = _controller;
+    final state = controller?.state.value;
+    final ended = state is LeadFormExpired ||
+        state is LeadFormDisposed ||
+        (state is LeadFormFailed && !state.retryable);
+    if (!ended) return;
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (mounted && identical(_controller, controller)) _finish();
+      })
+      ..ensureVisualUpdate(); // a frame comes even when nothing else changed
   }
 
   void _onTap() {
     final controller = _controller;
-    if (controller == null) return;
-    widget.sdk.fireClick(widget.creative.tracking); // the SDK never fires it
+    if (controller == null || _formShown || _route != null) return;
+    // Open first, then read the state: fire the click only if a form will open.
     unawaited(controller.open());
-    setState(() => _expanded = true);
-    // The form is on screen from the next frame: tell it.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _expanded) controller.setVisible(true);
-    });
+    final state = controller.state.value;
+    if (state is LeadFormExpired ||
+        state is LeadFormDisposed ||
+        (state is LeadFormFailed && !state.retryable)) {
+      return; // _onState finishes the ad
+    }
+    widget.sdk.fireClick(widget.creative.tracking); // once per tap; the SDK never does
+    if (widget.presentation == LeadFormPresentation.inline) {
+      setState(() => _formShown = true);
+      updateKeepAlive();
+      return;
+    }
+    final navigator = Navigator.of(context);
+    final route = MaterialPageRoute<void>(
+        builder: (_) => LeadFormScreen(controller: controller, onClose: _finish));
+    _navigator = navigator;
+    _route = route;
+    unawaited(navigator.push(route).then((_) {
+      // Popped by the form's close button, the system back or a swipe. A route
+      // this ad already closed, or one of a replaced controller, does nothing.
+      if (!identical(_route, route)) return;
+      _route = null;
+      _finish();
+    }));
   }
 
+  // The form asks to close: its close button (full screen), "Not now", the end
+  // of the flow, or Back on its first stage.
   @override
-  void onRequestClose(LeadFormController controller) => _close(controller);
+  void onRequestClose(LeadFormController controller) => _finish();
 
-  // The inline form draws no close button: this is your card's close control
-  // (the IconButton below) and the form's own close request.
-  void _close(LeadFormController controller) {
-    // Collapse the card, then release the form.
-    if (!mounted) return;
-    controller.setVisible(false);
-    setState(() {
-      _expanded = false;
-      _controller = null;
-    });
-    unawaited(controller.dispose());
-  }
-
+  // The privacy policy, or the advertiser's website after a submission. Open it
+  // outside the form, exactly as given.
   @override
   void onOpenExternalLink(
-    LeadFormController controller,
-    ExternalLinkPurpose purpose,
-    Uri url,
-  ) {
-    // A separate browser, never inside the form, and nothing added to the URL.
+      LeadFormController controller, LeadFormLinkPurpose purpose, Uri url) {
     unawaited(launchUrl(url, mode: LaunchMode.externalApplication));
+  }
+
+  /// Closes the form, releases the controller and lets the ad go. Safe to repeat.
+  void _finish() {
+    if (_controller == null) return;
+    _release();
+    if (mounted) {
+      setState(() {});
+      updateKeepAlive();
+    }
+    widget.onFinished();
+  }
+
+  /// Closes what is shown, this ad's own route included, and disposes the
+  /// controller.
+  void _release() {
+    final controller = _controller;
+    _controller = null;
+    _formShown = false;
+    final route = _route;
+    final navigator = _navigator;
+    _route = null;
+    if (route != null && navigator != null) {
+      // Only this ad's route, whatever is on top; after the frame, because this
+      // can run while Flutter builds.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (route.isActive) navigator.removeRoute(route);
+      });
+    }
+    if (controller == null) return;
+    controller.state.removeListener(_onState);
+    // Not during build or teardown: release it right after.
+    scheduleMicrotask(() {
+      controller.setVisible(false);
+      unawaited(controller.dispose());
+    });
   }
 
   @override
   void dispose() {
-    unawaited(_controller?.dispose());
+    _release(); // also closes an open full-screen form
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    super.build(context); // keeps an opened inline card alive
     final controller = _controller;
     return Card(
-      child: Column(
-        children: [
-          ListTile(
-            // Your template's content keys; this one is an example.
-            title: Text(
-                '${widget.creative.contents.getContent('headline')?.value ?? ''}'),
-            onTap: controller == null ? null : _onTap,
-            trailing: _expanded && controller != null
-                ? IconButton(
-                    icon: const Icon(Icons.close),
-                    tooltip: 'Close',
-                    onPressed: () => _close(controller),
-                  )
-                : null,
-          ),
-          if (_expanded && controller != null)
-            SizedBox(height: 480, child: LeadFormView(controller: controller)),
-        ],
-      ),
-    );
-  }
-}
-```
-
-**Full screen, as a route**
-
-```dart
-import 'dart:async';
-
-import 'package:admoai/admoai.dart';
-import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
-
-class FullScreenLeadCard extends StatefulWidget {
-  const FullScreenLeadCard(
-      {super.key, required this.sdk, required this.creative});
-
-  final AdMoai sdk;
-  final Creative creative;
-
-  @override
-  State<FullScreenLeadCard> createState() => _FullScreenLeadCardState();
-}
-
-class _FullScreenLeadCardState extends State<FullScreenLeadCard>
-    implements LeadFormHost {
-  LeadFormController? _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _startController();
-  }
-
-  void _startController() {
-    _controller = widget.sdk.createLeadFormController(
-      widget.creative,
-      presentation: FormPresentation.fullScreen,
-      host: this,
-    );
-    unawaited(_controller?.prepare());
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) widget.sdk.fireImpression(widget.creative.tracking);
-    });
-  }
-
-  @override
-  void didUpdateWidget(FullScreenLeadCard oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    // Flutter reuses this State for a new creative: release the old controller
-    // and start one for the new creative.
-    if (oldWidget.creative != widget.creative ||
-        oldWidget.sdk != widget.sdk) {
-      final old = _controller;
-      _controller = null;
-      if (old != null) unawaited(old.dispose());
-      _startController();
-    }
-  }
-
-  Future<void> _onTap() async {
-    final controller = _controller;
-    if (controller == null) return;
-    widget.sdk.fireClick(widget.creative.tracking); // the SDK never fires it
-    unawaited(controller.open());
-    await Navigator.of(context).push(MaterialPageRoute<void>(
-      builder: (_) => _LeadFormRoute(controller: controller),
-    ));
-    // The route is gone, by the form's close button or by the back gesture.
-    unawaited(controller.dispose());
-    if (mounted && identical(_controller, controller)) {
-      setState(() => _controller = null);
-    }
-  }
-
-  @override
-  void onRequestClose(LeadFormController controller) {
-    // The form asked to close: pop the route itself. maybePop() would run Back
-    // handling, which the visible form intercepts, and the route would stay.
-    if (mounted) Navigator.of(context).pop();
-  }
-
-  @override
-  void onOpenExternalLink(
-    LeadFormController controller,
-    ExternalLinkPurpose purpose,
-    Uri url,
-  ) {
-    unawaited(launchUrl(url, mode: LaunchMode.externalApplication));
-  }
-
-  @override
-  void dispose() {
-    unawaited(_controller?.dispose());
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Card(
-        child: ListTile(
+      child: Column(mainAxisSize: MainAxisSize.min, children: [
+        ListTile(
+          // Your template's content keys; `headline` is an example.
           title: Text(
               '${widget.creative.contents.getContent('headline')?.value ?? ''}'),
-          onTap: _controller == null ? null : _onTap,
+          onTap: controller == null ? null : _onTap,
+          trailing: _formShown && controller != null
+              ? LeadFormCloseButton(controller: controller, onClose: _finish)
+              : null,
         ),
+        if (_formShown && controller != null)
+          SizedBox(
+            height: 480,
+            child: LeadFormFrame(
+              controller: controller,
+              onClose: _finish,
+              inViewport: widget.inViewport,
+              // In a scrolling list, a drag on the form scrolls the form.
+              gestureRecognizers: {
+                Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new)
+              },
+            ),
+          ),
+      ]),
+    );
+  }
+}
+
+/// 5. Full screen: a route with the form. Once visible, the form draws its own
+/// close button; until then, your loading UI offers Close.
+class LeadFormScreen extends StatelessWidget {
+  const LeadFormScreen(
+      {super.key, required this.controller, required this.onClose});
+  final LeadFormController controller;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        // The Scaffold resizes for the keyboard; SafeArea keeps the notch clear.
+        body: SafeArea(
+            child: LeadFormFrame(controller: controller, onClose: onClose)),
       );
 }
 
-class _LeadFormRoute extends StatefulWidget {
-  const _LeadFormRoute({required this.controller});
-
+/// 6. The form view, always mounted, with your own loading UI laid over it
+/// until the form is visible (never hide the view itself), a retry for a
+/// retryable failure, and Close in every state. Tells the controller when it
+/// is on screen.
+class LeadFormFrame extends StatefulWidget {
+  const LeadFormFrame({
+    super.key,
+    required this.controller,
+    required this.onClose,
+    this.inViewport = true,
+    this.gestureRecognizers = const <Factory<OneSequenceGestureRecognizer>>{},
+  });
   final LeadFormController controller;
+  final VoidCallback onClose;
+  final bool inViewport;
+  final Set<Factory<OneSequenceGestureRecognizer>> gestureRecognizers;
 
   @override
-  State<_LeadFormRoute> createState() => _LeadFormRouteState();
+  State<LeadFormFrame> createState() => _LeadFormFrameState();
 }
 
-class _LeadFormRouteState extends State<_LeadFormRoute> {
+class _LeadFormFrameState extends State<LeadFormFrame> {
+  late final AppLifecycleListener _lifecycle;
+  bool _routeOnTop = true;
+  bool _appResumed = true;
+
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      widget.controller.setVisible(true);
+    _lifecycle = AppLifecycleListener(onStateChange: (state) {
+      // As the SDK counts it: inactive (a system dialog, an unfocused window) is
+      // still the foreground; hidden and paused are not.
+      _appResumed = state == AppLifecycleState.resumed ||
+          state == AppLifecycleState.inactive;
+      // Directly: no frame comes once the app is hidden, and this never runs
+      // during a build.
+      _send();
     });
   }
 
+  // Runs again whenever another route covers this one or uncovers it.
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _routeOnTop = ModalRoute.of(context)?.isCurrent ?? true;
+    _report();
+  }
+
+  // Your card scrolled into or out of the viewport.
+  @override
+  void didUpdateWidget(LeadFormFrame oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.inViewport != widget.inViewport) _report();
+  }
+
+  /// Visible means: mounted, its route on top, in the viewport, the app in the
+  /// foreground. The one place that reports it. The form shows itself once it
+  /// is ready, under your loading UI until then.
+  void _send() {
+    if (mounted) {
+      widget.controller
+          .setVisible(_routeOnTop && widget.inViewport && _appResumed);
+    }
+  }
+
+  /// From a build: report after the frame, never during it.
+  void _report() => WidgetsBinding.instance.addPostFrameCallback((_) => _send());
+
   @override
   void dispose() {
+    _lifecycle.dispose();
     widget.controller.setVisible(false);
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        // The Scaffold resizes for the keyboard; the form draws its own close button.
-        body: SafeArea(child: LeadFormView(controller: widget.controller)),
+  Widget build(BuildContext context) => Stack(fit: StackFit.expand, children: [
+        LeadFormView(
+          controller: widget.controller,
+          gestureRecognizers: widget.gestureRecognizers,
+        ),
+        ValueListenableBuilder<LeadFormState>(
+          valueListenable: widget.controller.state,
+          builder: (context, state, _) => switch (state) {
+            LeadFormVisible() ||
+            LeadFormSubmitting() ||
+            LeadFormSubmitted() =>
+              const SizedBox.shrink(), // the form is on screen: nothing on top
+            LeadFormFailed(retryable: true) => ColoredBox(
+                color: Theme.of(context).colorScheme.surface,
+                child: Center(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    TextButton(
+                      onPressed: () => unawaited(widget.controller.retry()),
+                      child: const Text('Try again'),
+                    ),
+                    TextButton(
+                        onPressed: widget.onClose, child: const Text('Close')),
+                  ]),
+                ),
+              ),
+            // Idle, Preparing, Prepared, Activating, ReadyToShow; Expired,
+            // Disposed and final failures close the form through _onState.
+            _ => ColoredBox(
+                color: Theme.of(context).colorScheme.surface,
+                child: Center(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    const CircularProgressIndicator(),
+                    TextButton(
+                        onPressed: widget.onClose, child: const Text('Close')),
+                  ]),
+                ),
+              ),
+          },
+        ),
+      ]);
+}
+
+/// 7. Inline only: your card's own close control. Hidden while a submission is
+/// in progress, so the form is never closed under the viewer's send.
+class LeadFormCloseButton extends StatelessWidget {
+  const LeadFormCloseButton(
+      {super.key, required this.controller, required this.onClose});
+  final LeadFormController controller;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<LeadFormState>(
+        valueListenable: controller.state,
+        builder: (context, state, _) => state is LeadFormSubmitting
+            ? const SizedBox.shrink()
+            : IconButton(
+                icon: const Icon(Icons.close),
+                tooltip: 'Close',
+                onPressed: onClose,
+              ),
       );
 }
 ```
 
-### 6. Tell the form when it is really on screen
+The steps below explain each part.
 
-Call `controller.setVisible(true)` when the form is **actually visible** to the viewer and
-`setVisible(false)` when it stops being (a collapsed card, a route covered by another, the app in the
-background). One **Form Open** is counted, on real visibility: if you never call `setVisible(true)`,
-the form can be ready but nothing is counted, and the form stays hidden. Repeating the same value does
-nothing.
+### Step 1: declare support in the ad request
 
-### 7. The host: close and external links
+Call `sdk.enableInteractiveExperiences(provider)` once, after `AdMoai.initialize`. From then on,
+every decision request carries `interactiveExperience`:
 
-`LeadFormHost` is the form's way of asking your app for what it cannot do itself:
+- `supported: true`;
+- the provider's `availableKeys`, as `availableAttributeKeys`.
 
-- **`onRequestClose(controller)`**: the form asks to be closed (the close button full screen, or the
-  end of the flow). Remove the view (pop the route, collapse the card) and dispose the controller.
-- **`onOpenExternalLink(controller, purpose, url)`**: open `url` in a **separate browser surface**
-  (for example `launchUrl(url, mode: LaunchMode.externalApplication)` from `url_launcher`), never
-  inside the form, and without adding a token, a form value or an identifier to it. The `purpose` is
-  `ExternalLinkPurpose.privacyPolicy`, available any time the form is visible, or
-  `ExternalLinkPurpose.websiteCta`, the advertiser's website, which **only arrives after a
-  submission**.
+Notes:
+- `sdk.interactiveExperiencesEnabled` reads it back.
+- `sdk.disableInteractiveExperiences()` withdraws it and closes every form.
+- A new provider replaces the old one and closes the forms opened with it.
+- Updating the SDK alone never declares support.
 
-### 8. Observe the state
+**The seven Standard keys** are the only keys an app can declare and prefill:
+
+| `StandardAttributeKey` | Wire key | Value you return | Limit |
+|---|---|---|---|
+| `firstName` | `firstName` | text | 256 characters (Unicode code points), trimmed, not blank |
+| `lastName` | `lastName` | text | same |
+| `fullName` | `fullName` | text | same |
+| `email` | `email` | an email address | same; the form validates the format |
+| `phone` | `phone` | a phone number | same; the form validates the format |
+| `age` | `age` | a whole number as text, for example `'34'` | same; the form validates the range |
+| `gender` | `gender` | exactly one of `female`, `male`, `other`, `prefer_not_to_say` | any other value is dropped |
+
+There are no Custom keys: the advertiser's own questions are always typed by the viewer.
+
+When and what to send:
+
+- **Every decision request** carries the keys, read from `availableKeys` each time a request is built. Answer from memory, so the keys follow the user who is signed in now.
+- **A key is a promise.** It means "if the viewer opens a form that asks for this, I can supply a value at that moment". Declare only keys you can fill for the current user.
+- **Only key names leave the app with the request, never values.** Values go to the form, and only after the viewer tapped (step 5).
+- **An empty set is valid.** It means "I host the form, I cannot prefill". The viewer types everything.
+
+```dart
+import 'package:admoai/admoai.dart';
+
+/// Without prefill: support is declared and the form opens empty.
+class NoPrefill implements LeadFormValueProvider {
+  @override
+  Set<StandardAttributeKey> get availableKeys => const <StandardAttributeKey>{};
+
+  @override
+  Future<Map<StandardAttributeKey, String>> lookUpValues(
+          Set<StandardAttributeKey> keys) async =>
+      const {};
+}
+
+void optIn(AdMoai sdk) {
+  sdk.enableInteractiveExperiences(NoPrefill());
+  assert(sdk.interactiveExperiencesEnabled);
+}
+```
+
+### Step 2: read the response
+
+A creative with a form carries `creative.interactiveExperience`:
+
+| Value | Meaning | What to do |
+|---|---|---|
+| `LeadGenerationExperience` | A Lead Generation form | Offer it (step 4) |
+| `UnsupportedInteractiveExperience` | An experience this SDK cannot open: an unknown type or a malformed descriptor | Do not make it tappable as a form. Render it as an ordinary ad, or skip it |
+| `null` | An ordinary creative | As always |
+
+`LeadGenerationExperience` exposes:
+- `formId`;
+- `formInstanceId`;
+- `preparedVersionId`;
+- `prefillAttributeKeys`: the keys this form asks for, in order;
+- `expiresAt` (UTC).
+
+The launch address and the preparation token stay inside the SDK.
+
+```dart
+import 'package:admoai/admoai.dart';
+
+bool hasLeadForm(Creative creative) => switch (creative.interactiveExperience) {
+      LeadGenerationExperience() => true,
+      UnsupportedInteractiveExperience() || null => false,
+    };
+```
+
+- **The 15-minute deadline.** A served form must be opened before `expiresAt`, about 15 minutes after the response. The SDK judges it by the server's clock: the response's `Date` header, counted on a monotonic clock. A wrong device clock never expires a fresh form early, nor keeps an old one alive. A creative older than that cannot open: request a new ad instead of keeping it on screen.
+- **No controller.** `sdk.createLeadFormController(creative, presentation:, host:)` returns `null` in three cases: the app has not opted in, the device cannot host the form, or the creative has no usable form. Render that creative as an ordinary ad. The call never throws.
+
+### Step 3: prewarm (optional)
+
+`controller.prepare()` loads the form hidden, so the tap that follows shows it quickly. Call it when
+the ad is on screen. Skipping it is fine: `open()` prepares too.
+
+- **One controller per served creative.** Create it once, for example in `initState`.
+- **At most two forms stay loaded and hidden at once.** A third `prepare()` waits, still `LeadFormIdle`. It starts by itself, oldest first, as soon as one of the two is shown, fails or is disposed. `open()` never waits: it loads at once.
+- **Cost:** one hidden web view per prepared form.
+
+### Step 4: the tap
+
+On the viewer's tap, in this order:
+
+1. Call `controller.open()` and **then read `controller.state.value`**. The state is up to date when `open()` returns.
+2. If the state is `LeadFormExpired`, `LeadFormDisposed`, or a `LeadFormFailed` with `retryable == false`, nothing will open. Remove the ad or request a new one, and **do not fire the click**.
+3. Otherwise fire the creative's click once: `sdk.fireClick(creative.tracking)`. The SDK never fires it.
+4. Show `LeadFormView(controller: controller)` right after the tap (inline, or in a route), and **lay your own loading UI over it until the state is `LeadFormVisible`**. The form needs a moment to activate and prefill.
+   - **Never hide the form's view while it loads**, and never wait for a state before mounting it: the view must be on screen, under your loading UI.
+   - **Your loading UI always offers Close.** Before the form is visible it draws no close button of its own.
+5. Call `controller.setVisible(true)` as soon as the screen with the view is on screen, even while your loading UI covers it, and `setVisible(false)` when it is not: the card collapsed, another route on top, the app in the background.
+   - The SDK tells the form it is visible only once the form is ready, so a ready form goes `LeadFormVisible` at once.
+   - A form that is ready, with its view on screen, but not reported visible within 30 seconds fails with `temporary_failure`, retryable; `retry()` shows it again without loading it again. The clock runs only while the app is in the foreground, the view is mounted in the route on top with TickerMode on, and your last `setVisible` report is not `false`. The SDK cannot see a view scrolled out of a list or kept in a hidden tab: report those with `setVisible(false)`, by the same rule, and the clock pauses.
+   - **Visibility is yours to report on Flutter and Android.** The iOS SDK reports it by itself.
+   - Form Open is counted only on real visibility. Without `setVisible(true)` the form stays hidden and nothing is counted.
+
+A tap after a retryable failure (`LeadFormFailed(retryable: true)`) retries. The form opens as soon
+as it is prepared again.
+
+### Step 5: values
+
+After the tap, the form activates and the SDK calls your provider's `lookUpValues(keys)`:
+
+- **Which keys:** only the Standard keys **that form** asks for.
+- **Where:** on the app's main isolate.
+- **How fast:** answer within **1.5 seconds** (the shared contract's `prefillLookupTimeoutMs`), from what the app already holds in memory. Never call a server for it.
+- **Late or failing answers:** an answer that comes late, throws, or arrives after the form was disposed or the user changed is ignored, and the form opens empty. The viewer is never blocked.
+- **Dropped values:** blank values, values over 256 characters and a `gender` outside the four values are dropped. The form validates the rest. The viewer can change every prefilled field before sending.
+- **Privacy:** the SDK never logs a value and never keeps one after handing it to the form.
+- **Consent:** declare and return only data your users have allowed you to use for this, under your own consent rules. The SDK has no separate consent switch for prefill.
+
+### Step 6: states
 
 `controller.state` is a `ValueListenable<LeadFormState>`. The state is a sealed class, so a `switch`
-tells you when you missed one:
+tells you when you missed one.
 
-```dart
-import 'dart:async';
+| State | What the viewer sees | What your app does |
+|---|---|---|
+| `LeadFormIdle` | The creative | Nothing; `open()` on tap. A third prewarm waits here |
+| `LeadFormPreparing`, `LeadFormPrepared` | The creative, or your loading UI after a tap | Nothing |
+| `LeadFormActivating`, `LeadFormReadyToShow` | Your loading UI, over the form's view | Keep `setVisible(true)` while the view is on screen; offer Close |
+| `LeadFormVisible` | The form | Remove your loading UI |
+| `LeadFormSubmitting` | The form, sending | Do not close the form (hide your own close control) |
+| `LeadFormSubmitted` (`leadId`, `submittedAt`) | The form's confirmation | Nothing; the website link may arrive (step 8) |
+| `LeadFormFailed(errorCode, retryable: true)` | Your "Try again" and Close, over the form's view | Offer `controller.retry()` and Close; a tap (`open()`) retries too |
+| `LeadFormFailed(errorCode, retryable: false)` | Nothing from this ad | Close the form, remove the ad or request a new one |
+| `LeadFormExpired` | Nothing from this ad | Close the form, request a new ad |
+| `LeadFormDisposed` | Nothing from this ad | The form ended (you disposed it, or the SDK did on a user change). Close it, remove the ad |
 
-import 'package:admoai/admoai.dart';
-import 'package:flutter/material.dart';
+A failed submission is shown by the form itself, which keeps the viewer's answers. The app is not
+told and does nothing.
 
-Widget leadFormStatus(LeadFormController controller) {
-  return ValueListenableBuilder<LeadFormState>(
-    valueListenable: controller.state,
-    builder: (context, state, _) => switch (state) {
-      // Retryable: the viewer can try again. Never show the error code.
-      LeadFormFailed(retryable: true) => TextButton(
-          onPressed: () => unawaited(controller.retry()),
-          child: const Text('Try again'),
-        ),
-      LeadFormFailed() => const Text('This form is not available right now.'),
-      // The preparation passed its expiry: offer nothing, ask for a new ad.
-      LeadFormExpired() => const Text('This offer is no longer available.'),
-      // The form shows its own confirmation; here you may hide your call to action.
-      LeadFormSubmitted() => const SizedBox.shrink(),
-      LeadFormIdle() ||
-      LeadFormPreparing() ||
-      LeadFormPrepared() ||
-      LeadFormActivating() ||
-      LeadFormReadyToShow() ||
-      LeadFormVisible() ||
-      LeadFormSubmitting() ||
-      LeadFormDisposed() =>
-        const SizedBox.shrink(),
-    },
-  );
-}
-```
+### Step 7: closing
 
-| State | What it means for you |
+| How it closes | What your app is told | What your app does |
+|---|---|---|
+| The form's close button (full screen only) | `LeadFormHost.onRequestClose` | Pop the route, `dispose()` |
+| The form's "Not now" | `onRequestClose` | Close and `dispose()` |
+| After a submission, the confirmation's close | `onRequestClose` | Close and `dispose()` |
+| System back (Android). `LeadFormView` hands it to the form, which goes back one stage, or asks to close on its first stage and on Confirmation | `onRequestClose` only when the form asks | Close and `dispose()` on `onRequestClose`; never on back itself |
+| A back swipe or back gesture that pops your route (iOS edge swipe, Android predictive back) before the form is visible | Nothing: your route's `push(...)` future completes | `dispose()`. While the form is visible, `LeadFormView` keeps the route (the iOS edge swipe is off and Android's Back goes to the form), so the form's own close is the way out |
+| Your loading UI's Close, before the form is visible (full screen and inline) | n/a | `setVisible(false)`, remove the view, `dispose()` |
+| Your own close control (inline cards draw their own) | n/a | `setVisible(false)`, remove the view, `dispose()`. Not while `LeadFormSubmitting` |
+| The SDK closes it: `setUserConfig` with another user id, `disableInteractiveExperiences()`, a new provider, `disposeAllLeadForms()`, `sdk.dispose()` | `state` becomes `LeadFormDisposed` | Remove the view and the ad |
+| A final failure or the deadline | `state` becomes `LeadFormFailed(retryable: false)` or `LeadFormExpired` | Remove the view and the ad |
+
+After any close, **hide the creative or request a new ad**. Never open the same creative again: its
+form instance has ended. `dispose()` is safe to call twice.
+
+While the form is visible, `LeadFormView` takes Android's system back press and hands it to
+`controller.handleBack()`. It returns `false`, sending nothing, before the form is visible, while you
+have it hidden and after `dispose()`; the press is then yours. Your own back control can call
+`controller.handleBack()` first and handle the press itself when it returns `false`.
+
+### Step 8: the Website button and links
+
+`LeadFormHost.onOpenExternalLink(controller, purpose, url)` asks your app to open a link:
+
+| `LeadFormLinkPurpose` | When | |
+|---|---|---|
+| `privacyPolicy` | Any time the form is visible | The advertiser's privacy policy |
+| `websiteCta` | Only after the viewer submitted the form, in this same session | The advertiser's website |
+
+Open the URL **outside the form**, for example
+`launchUrl(url, mode: LaunchMode.externalApplication)`. Use it exactly as given: add no token,
+answer or identifier.
+- **When the Website click counts:** only when the SDK hands the link to your app. The SDK fires it for you.
+- **A re-opened sent form has no Website button.** If the same form instance is opened again after it was sent, it shows its "Thanks" confirmation only, and no Website click is counted.
+
+### Request to tracking
+
+| Event | Who fires it | When | SDK call | Double counting |
+|---|---|---|---|---|
+| Impression | Your app | When the creative is on screen | `sdk.fireImpression(creative.tracking)` | Fire once per creative shown |
+| Click | Your app | On the tap, after `open()` left a state that will open | `sdk.fireClick(creative.tracking)` | Once per tap; the SDK and the form never fire it |
+| Form open | The SDK | The first time the form is really visible (`setVisible(true)`) | none: automatic | Once per form instance, from the URL the activation gave |
+| Form start | The SDK | The viewer's first interaction with a field | none: automatic | Once per form instance |
+| Form submit | Admoai's form service, on the server | When the lead is accepted | none | Server side; never fire it yourself |
+| Website click | The SDK | When it hands the website link to your app (step 8) | none: automatic | Once per form instance, and only with a handed link |
+
+Never fire the form's events yourself. Form-event beacons are sent through the SDK's own tracking
+transport:
+- **Attempts:** three, at once, then after one second, then after two more.
+- **Retried:** a network error or a 5xx answer.
+- **Not retried:** any other status counts as delivered; a 4xx is final.
+
+### Errors
+
+`LeadFormFailed.errorCode` says why; `retryable` says what to do. **Decide from `retryable`, never
+from the code**, and never show the code to the viewer.
+
+| `errorCode` | Retryable | Meaning |
+|---|---|---|
+| `temporary_failure` | yes | The form page could not load or answer in time: a 5xx, 408 or 429 answer, no network, or a handshake deadline missed (deadlines count only the time your app is in the foreground). `retry()` loads it again. Also a ready form your app did not show within 30 seconds; then `retry()` shows it again |
+| `rate_limited` | yes | The form service is busy. `retry()` |
+| `renderer_gone` | yes before the form activated, no after | The system stopped the form's web content |
+| `form_not_available` | no | The form's page answered 404 or another 4xx, or the form is no longer served |
+| `navigation_blocked` | no | The page tried to leave the form, so the SDK ended it. Same on Android and iOS |
+| `reloaded` | no | Android only: the form's page reloaded after it activated, so what the viewer typed is gone. On iOS a reload is a refused navigation, `navigation_blocked` |
+| `bridge_error` | no | The page speaks a bridge version this SDK does not know, answered a step with a message the SDK refuses, or a message could not be sent |
+| `surface_unavailable` | no | The device could not create the form's web view (Lead Generation then stays off until the app restarts), or this creative's launch address was refused (that form only) |
+| `unauthorized`, `revoked` | no | The form's preparation was refused or withdrawn |
+
+An expired preparation is never a `LeadFormFailed`: it is `LeadFormExpired`. The codes are the same
+in the iOS and Android SDKs.
+
+| Viewer sees | Show |
 |---|---|
-| `LeadFormIdle`, `LeadFormPreparing`, `LeadFormPrepared` | Loading in the background, or waiting for the tap. Nothing to show. |
-| `LeadFormActivating` | The viewer tapped; the form is activating and prefill is applied. |
-| `LeadFormReadyToShow` | Show the form, then call `setVisible(true)`. |
-| `LeadFormVisible`, `LeadFormSubmitting` | The viewer is filling or submitting. |
-| `LeadFormSubmitted` | The lead was accepted (`leadId`, `submittedAt`). The website link can now arrive. |
-| `LeadFormFailed` | `retryable` true: offer `retry()`. False: stop offering the form on this ad. |
-| `LeadFormExpired` | The preparation expired. The controller never opens: request a new ad. |
-| `LeadFormDisposed` | Released. Every call is ignored. |
+| A retryable failure after a tap | A "Try again" that calls `retry()`, or a close |
+| A final failure, expiry or disposal | Nothing from this ad: close the form and remove the ad |
 
-### 9. Dispose
+### Journey Lead Forms
 
-- Dispose the controller when its owner UI goes away (`controller.dispose()` in your `State.dispose`).
-  It is safe to call twice.
-- `sdk.disposeAllLeadForms()` disposes every form the SDK handed out. Call it on sign-out or account
-  switch if you do not use `setUserConfig`.
-- Forms also close by themselves when `setUserConfig` is called with **another user id**, on
-  `disableInteractiveExperiences()` and when `enableInteractiveExperiences` is given a different
-  provider, so one person's form never outlives them. At most 2 forms stay loaded and hidden at once:
-  a further `prepare()` stays idle, and `open()` loads it anyway.
+A Journey screen can be a Lead Generation form. Its creative carries a `LeadGenerationExperience`
+exactly like a single ad, and you open it with the same controller flow, steps 1 to 8.
 
-```dart
-import 'package:admoai/admoai.dart';
+Journey rules (see [Journey Ads](#journey-ads)):
+- **Same session, every request.** Declare support on every request of the session, with the same `sessionId`.
+- **No support, no form screen.** A request that does not declare support never gets a Lead Generation screen. The Journey resumes at that screen once support is declared again.
+- **The screen's own tracking.** Fire its impression and click like any other Journey screen; the form's own events are the SDK's (see the tracking table).
 
-void signOut(AdMoai sdk) {
-  sdk.disposeAllLeadForms();
-  sdk.setUserConfig(id: 'another_user'); // a different id also disposes forms
-}
-```
+### Platform notes
 
-### What the SDK does for you, and what stays yours
+- **Rotation and rebuilds.** The controller owns the native view, and `LeadFormView` only attaches it. A rebuild or a rotation never reloads the form or loses what the viewer typed. Keep the controller in a `State` (or your own model) that outlives the rebuild.
+- **Process death.** A form does not survive it. Request a new ad when your app comes back.
+- **Inside a scrolling list.** Pass `gestureRecognizers: {Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new)}` to `LeadFormView` (as the inline quick start does), or a drag on the form scrolls the list instead of the form and the lower fields stay out of reach.
+- **Lazy lists.** A list disposes a card that scrolls away, and with it an opened inline form and what the viewer typed. Keep the opened card alive (the quick start uses `AutomaticKeepAliveClientMixin`), or keep the controller above the list. Fire the impression once per served ad, not once per build. A kept-alive card scrolled out of view is still mounted: pass `inViewport: false` to `LeadAd` while it is out of view (from your visibility detector) and `true` when it returns. `LeadFormFrame` folds it into its one `setVisible` report, so the form is not counted as seen and Back stays yours.
+- **Keyboard and insets.** These are yours:
+  - full screen: put the view in a `Scaffold` (it resizes for the keyboard) and a `SafeArea`;
+  - inline: give it a fixed height and keep the card above the keyboard.
+- **Dark mode and accessibility.** The form follows the advertiser's design and the system's text size. Screen readers read it like any web content.
+- **What the secure surface guarantees.**
+  - Only the form's own address loads, and only its own origin can talk to your app.
+  - No popups, no navigation away, and no file or content access.
+  - No prompt can come from the form: camera, microphone, location, motion and file requests are refused, and JavaScript dialogs are answered without any UI.
+  - No link menu or link preview. On Android, the text selection toolbar keeps copy and paste but offers no Share, Web search or text-processing apps.
+  - Waiting times count only while your app is in the foreground: a viewer who switches apps while the form loads does not come back to a failure. The 15-minute deadline is the server's and keeps running.
+  - On iOS, no website data is kept; on Android it has its own profile where the device supports one.
+  - The SDK never logs the preparation token, a value or a tracking URL.
 
-| The SDK does | You do |
-|---|---|
-| Declares support to the engine only when the device can host the form | Call `enableInteractiveExperiences` and send `apiVersion: "2025-11-01"` |
-| Runs the form in a locked-down web view and speaks to it; no JavaScript bridge in your app | Render the native creative and fire its impression |
-| Handles stages, validation, submit and confirmation inside the form | Fire the creative click once on tap, then `open()` |
-| Asks you for values only after the tap, and drops invalid ones | Answer `lookUpValues` from memory, quickly |
-| Fires the form's own events (form open, form start, website click), once each | Call `setVisible(true/false)` when the form is really on screen |
-| Never logs the preparation token or any value | Open the privacy policy and website in a separate browser |
-| Disposes forms on user change, disable or a new provider | Dispose the controller when its UI goes away; keyboard, insets and scrolling |
+### Testing your integration
 
-### System Back (Android)
+- **Ad Manager setup.** Ask your Admoai contact to turn Lead Generation on for a test placement, and set up a Lead Generation ad on it in the Ad Manager.
+- **Logs.** Turn on SDK logging (`SDKConfig(logger:)` at `Level.FINE`). The SDK logs states, refusals and codes, never values.
+- **Check, in this order:**
+  - the request carries `interactiveExperience` (only key names);
+  - the ad's `interactiveExperience` is a `LeadGenerationExperience`;
+  - the tap shows your loading UI, then the form with your prefilled values;
+  - the close paths of step 7 each remove the ad;
+  - after a submission, the Website button opens your browser.
+- **Failure cases:**
+  - Airplane mode before the tap → "Try again", then a working form after `retry()`.
+  - Leave a served ad on screen for 16 minutes, then tap → `LeadFormExpired`, and no click is fired.
+- **Before release:** test on a real device on each platform you ship.
 
-`LeadFormView` takes the system Back press while the form is visible and hands it to the form
-through `LeadFormController.handleBack()`. The form does what its own Back arrow does: it returns
-to the previous stage with every answer kept, or, on the first stage and on Confirmation, asks the
-app to close through `LeadFormHost.onRequestClose` (inline and full screen alike). While a
-submission is in progress the form ignores the press. Before the form is visible, while you have
-it hidden (`setVisible(false)`), and after `dispose()`, `handleBack()` returns `false`, sends
-nothing, and the press stays yours. Back never reloads or disposes the form: close it only in
-`onRequestClose`.
+### For AI coding agents
 
-```dart
-class _FormHost implements LeadFormHost {
-  _FormHost(this.close);
-  final void Function(LeadFormController) close;
+Do:
+- Opt in with `enableInteractiveExperiences` and send `apiVersion: '2025-11-01'`.
+- Declare only Standard keys you can fill now.
+- Create one controller per served creative, and call `prepare()` when the ad is shown.
+- On tap: `open()`, read the state, then `fireClick` only if the state will open.
+- Show a loading UI until `LeadFormVisible`, and call `setVisible(true/false)`.
+- Close and `dispose()` on `onRequestClose`, on `LeadFormDisposed`, `LeadFormExpired` and a final `LeadFormFailed`; then remove the ad.
+- Open links outside the form, unchanged.
 
-  @override
-  void onRequestClose(LeadFormController controller) => close(controller);
-
-  @override
-  void onOpenExternalLink(
-      LeadFormController controller, ExternalLinkPurpose purpose, Uri url) {
-    // Open the URL in a separate browser surface.
-  }
-}
-
-// Full screen: a route that shows the form. Android's Back is handled by the
-// LeadFormView inside it; onRequestClose pops the route.
-Widget fullScreenForm(LeadFormController controller) =>
-    Scaffold(body: SafeArea(child: LeadFormView(controller: controller)));
-
-// Inline: the same widget in your layout. onRequestClose removes it.
-Widget inlineForm(LeadFormController controller) =>
-    SizedBox(height: 480, child: LeadFormView(controller: controller));
-
-// Your own Back control (for example an app bar) can hand its press over too:
-bool handled(LeadFormController controller) => controller.handleBack();
-```
-
----
-
-### Troubleshooting
-
-**I get no Lead Generation ads.** In order of likelihood: you did not call
-`enableInteractiveExperiences`; `apiVersion` is not `2025-11-01`; the device cannot host the form
-(Android WebView without support, iOS below 14), in which case the SDK does not advertise support;
-or Lead Generation is not yet turned on for your organization (ask your Admoai contact). It is an ordinary no-fill otherwise.
-
-**The form is ready but never becomes visible.** `setVisible(true)` was not called, or was called
-before the view was on screen. Call it from the frame after `LeadFormView` is attached.
-
-**The form opens empty.** Prefill is optional. Check that your provider's `availableKeys` is not empty,
-that `lookUpValues` answers within 1.5 seconds and does not throw, and that the values are not blank,
-too long, or a `gender` the form does not offer. The SDK never logs values, so check on your side.
-
-**The form failed to load (`LeadFormFailed`).** The `code` says why. `form_not_available` (the form's page answered 404 or another 4xx, except 408 and 429): Lead Generation
-is not available for this tenant or app right now; not retryable, stop offering the form on this ad.
-`temporary_failure`: the form page could not be loaded (a 5xx server error, 429 rate limited, 408 timeout, or no network); retryable, call
-`retry()`. `navigation_blocked`: the page tried to leave the form, so the SDK closed it; not retryable.
-`renderer_gone`: the system stopped the form's web content process; retryable until the form was opened.
-`reloaded`: the form's page reloaded after it opened; not retryable.
-`bridge_error`: the page speaks an unsupported bridge version, or a message could not be sent; not retryable.
-`surface_unavailable`: the device could not create the form's view; not retryable.
-The same codes as the Android and iOS SDKs. Decide whether to retry from the state's `retryable` field, never
-from the code: a code can be retryable in one case and not in another. Never show the code to the viewer.
-
-**`createLeadFormController` returned `null`.** The app has not opted in, the device cannot host the
-form, or the creative is not a `LeadGenerationExperience`. Render it as an ordinary ad.
+Do not:
+- Invent Custom keys.
+- Send values in the request, or call a server in `lookUpValues`.
+- Fire the click before `open()`, fire it twice, or fire form events yourself.
+- Close the form while `LeadFormSubmitting`.
+- Hide the form's view while it loads, or wait for a state before mounting it: lay your loading UI over it.
+- Leave any state without a Close: loading and retryable failures need yours.
+- Re-open a creative after its form closed.
+- Branch on `errorCode` instead of `retryable`.
+- Put the form's URL in a browser.
 
 ## Admoai standard formats
 
@@ -3116,49 +3274,6 @@ response.body.data?.forEach((decision) {
 | `vendorKey` | `String` | Vendor identifier (e.g. `"ias"`, `"doubleverify"`). |
 | `scriptUrl` | `String` | JavaScript URL the verification provider hosts. |
 | `verificationParameters` | `String?` | Optional opaque parameters the SDK passes through unchanged. |
-
----
-
-## Lead Generation forms
-
-### System Back (Android)
-
-`LeadFormView` takes the system Back press while the form is visible and hands it to the form
-through `LeadFormController.handleBack()`. The form does what its own Back arrow does: it returns
-to the previous stage with every answer kept, or, on the first stage and on Confirmation, asks the
-app to close through `LeadFormHost.onRequestClose` (inline and full screen alike). While a
-submission is in progress the form ignores the press. Before the form is visible, while you have
-it hidden (`setVisible(false)`), and after `dispose()`, `handleBack()` returns `false`, sends
-nothing, and the press stays yours. Back never reloads or disposes the form: close it only in
-`onRequestClose`.
-
-```dart
-class _FormHost implements LeadFormHost {
-  _FormHost(this.close);
-  final void Function(LeadFormController) close;
-
-  @override
-  void onRequestClose(LeadFormController controller) => close(controller);
-
-  @override
-  void onOpenExternalLink(
-      LeadFormController controller, ExternalLinkPurpose purpose, Uri url) {
-    // Open the URL in a separate browser surface.
-  }
-}
-
-// Full screen: a route that shows the form. Android's Back is handled by the
-// LeadFormView inside it; onRequestClose pops the route.
-Widget fullScreenForm(LeadFormController controller) =>
-    Scaffold(body: SafeArea(child: LeadFormView(controller: controller)));
-
-// Inline: the same widget in your layout. onRequestClose removes it.
-Widget inlineForm(LeadFormController controller) =>
-    SizedBox(height: 480, child: LeadFormView(controller: controller));
-
-// Your own Back control (for example an app bar) can hand its press over too:
-bool handled(LeadFormController controller) => controller.handleBack();
-```
 
 ---
 

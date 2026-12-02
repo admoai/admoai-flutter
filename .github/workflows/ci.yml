@@ -62,6 +62,8 @@ jobs:
             case "$1" in
             # The SDK job checks CHANGELOG.md has a section for pubspec.yaml's version.
             CHANGELOG.md) return 1 ;;
+            # The SDK job compiles the README's Lead Generation snippets (tool/readme_snippets.sh).
+            README.md) return 1 ;;
             # Markdown at the root and the listed files only (in a case pattern `*` also matches
             # `/`, so deeper Markdown, e.g. under lib/ or tool/, is matched first and counts as code).
             example/example.md|test/e2e/README.md|test/e2e/FINDINGS.md|test/e2e/fixtures/README.md|LICENSE) return 0 ;;
@@ -111,6 +113,10 @@ jobs:
 
       - name: Analyze
         run: flutter analyze --fatal-infos
+
+      # Every Dart snippet of the README's "Lead Generation forms" section compiles as written.
+      - name: README Lead Generation snippets compile
+        run: tool/readme_snippets.sh
 
       # Public API baseline (api/admoai.api.txt). Red = the API changed and the baseline was
       # not regenerated; the log and the job summary say which changes are breaking.

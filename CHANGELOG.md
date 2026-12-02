@@ -1,134 +1,47 @@
-## Unreleased
-
-### Fixed
-
-- **Lead Generation fix round (#152), aligned with the iOS and Android SDKs.**
-  - A form whose page recovered by itself (its own retry) now continues instead of freezing.
-  - Handshake deadlines from the contract pack (`bridgeReadyTimeoutMs`, `preparedTimeoutMs`, `activatedTimeoutMs`, `prefillAppliedTimeoutMs`): a page that does not answer in time fails with `temporary_failure` (retryable), and `retry()` loads it again. A viewer who already tapped still gets the form.
-  - A `bridge_ready` the SDK refuses, such as an unknown bridge version, fails with `bridge_error` (not retryable).
-  - A tap after the 15-minute deadline loads nothing: `LeadFormExpired`, and the hidden page is destroyed.
-  - Expiry follows the server's clock (the response's `Date`) on a monotonic clock, so a wrong device clock no longer expires a fresh form or keeps an old one.
-  - `open()` after a retryable failure retries and opens.
-  - A web content loss while activating no longer loses the viewer's open.
-  - `website_cta_click` is reported only when the website link was handed to the app.
-  - Form-event beacons are tried three times (at once, then after 1 s and 2 s).
-  - A descriptor whose `formInstanceId` is off the contract is an `UnsupportedInteractiveExperience`, and `createLeadFormController` never throws.
-  - A third prepared form now waits and starts by itself when a hidden place frees.
-  - A view that cannot be created fails with `surface_unavailable` (was `surface_error`).
-  - On iOS, a navigation after the form loaded now ends the form (`navigation_blocked`), as on Android.
-  - A controller dropped without `dispose()` no longer keeps its native view.
-  - The iOS pod and Swift package declare iOS 14, the form's minimum.
-- `AdMoai.interactiveExperiencesEnabled` reads back the opt-in.
+## 0.9.0
 
 ### Added
 
-- **Platform suite: secure form surface on a real Android WebView (CI).**
-  `integration_test/secure_form_surface_test.dart` runs the scenarios of the
-  secure form surface (a frame cannot post, no navigation or popup, no file
-  access, destroy removes the bridge) against real pages over https, on an
-  emulator, in `.github/workflows/interactive-instrumented.yml`. The pages are
-  served by a fixture hook that exists only in the plugin's debug build; release
-  and profile builds compile a no-op, so a publisher's app is unchanged.
+- **Lead Generation forms.** A Lead Generation ad is a native creative your app renders. On tap, its form opens in a secure web view owned by the SDK. Read the README section "Lead Generation forms" (needs `apiVersion: "2025-11-01"`).
+  - **Opt-in, keys only.**
+    - `AdMoai.enableInteractiveExperiences(LeadFormValueProvider)`, `disableInteractiveExperiences()` and the read-back `interactiveExperiencesEnabled`.
+    - The provider lists the Standard keys the app can fill (`StandardAttributeKey`: firstName, lastName, fullName, email, phone, age, gender). Requests carry those key names only, never values. There are no Custom keys.
+    - Support is declared only on a device that can host the form: an Android WebView with web message listeners, or iOS 14.
+  - **Decode.**
+    - `Creative.interactiveExperience` is a `LeadGenerationExperience` (formId, formInstanceId, preparedVersionId, prefillAttributeKeys, expiresAt), an `UnsupportedInteractiveExperience` (unknown or malformed, including an off-contract `formInstanceId`) or `null`.
+    - The launch URL and the preparation token are never public, never logged.
+  - **Controller.** `AdMoai.createLeadFormController(creative, presentation:, host:)` returns a `LeadFormController`, or `null`; it never throws.
+    - Methods: `prepare()` (optional prewarm), `open()`, `setVisible(bool)`, `retry()`, `handleBack()` (Android system Back), `dispose()`.
+    - `state` is a `ValueListenable<LeadFormState>`: Idle, Preparing, Prepared, Activating, ReadyToShow, Visible, Submitting, Submitted(leadId, submittedAt), Failed(errorCode, retryable), Expired, Disposed.
+  - **Presentation and host.** `LeadFormView(controller:)` attaches the native view the controller owns, so a rebuild never reloads it. `LeadFormPresentation` is `inline` or `fullScreen`. `LeadFormHost` receives `onRequestClose` and `onOpenExternalLink` (`LeadFormLinkPurpose.privacyPolicy`, `.websiteCta`).
+  - **Prefill.** `lookUpValues` is called only after the viewer opened a form and it activated, only for the keys that form asks for, within 1.5 s. Blank, over-long and off-catalog values are dropped. Values are never logged or kept.
+  - **Form events.** The SDK fires form open, form start and website click from the URLs the activation authorized: once per form instance, with three attempts (at once, then after 1 s and 2 s). The website click is fired only when its link was handed to the app. The SDK never fires the creative's click or impression.
+  - **Lifecycle.**
+    - Handshake deadlines count foreground time only. A ready form the app does not show within 30 s fails retryably, and `retry()` shows it again; that clock runs only while the app is in the foreground, the form's view is mounted in the route on top with TickerMode on, and the app's last `setVisible` report is not `false`. A refused answer to the step in flight ends the form with `bridge_error`.
+    - Handshake deadlines from the contract pack: a page that does not answer in time fails with `temporary_failure` (retryable), and `retry()` loads it again.
+    - A viewer's open survives retries, and `open()` after a retryable failure retries.
+    - Expiry is judged by the server's clock (the response's `Date`) on a monotonic clock.
+    - At most two forms stay prepared and hidden; a further `prepare()` waits and starts by itself when a place frees.
+    - Forms are disposed on a user change, disable, a new provider, `disposeAllLeadForms()` and `AdMoai.dispose()`.
+    - A controller dropped without `dispose()` releases its native view.
+  - **Secure surface.**
+    - No camera, microphone, location, motion, file or JavaScript dialog prompt, and no link menu or link preview; on Android the text selection toolbar has no Share, Web search or text-processing apps.
+    - The form's own origin only, main frame only.
+    - No popups and no file or content access.
+    - A navigation away ends the form with `navigation_blocked`, on Android and iOS alike.
+  - **Failure codes, the same as the iOS and Android SDKs:** `temporary_failure`, `rate_limited`, `renderer_gone` (retryable until the form activated), `form_not_available`, `navigation_blocked`, `reloaded`, `bridge_error`, `surface_unavailable`, `unauthorized`, `revoked`. An expired preparation is the `LeadFormExpired` state.
+  - **Platform.** New Android dependency: `androidx.webkit:webkit:1.12.1`. The iOS pod and the Swift package now declare iOS 14.
+- E2E runner: adopts `@admoai/sdk-scenarios` 4.2.0, with the Lead Generation scenarios IE1–IE7.
+- Platform suite: the secure form surface scenarios run on a real Android WebView in CI (`interactive-instrumented.yml`). Their fixture hook exists only in the plugin's debug build.
 
-- **The system Back goes back one Lead Generation form stage.** `LeadFormController.handleBack()` hands the press to the visible form (it goes back one stage with answers kept, or asks to close through `LeadFormHost.onRequestClose`) and returns `false`, sending nothing, before the form is visible, while hidden and after dispose. `LeadFormView` wires Android's system Back through it with a `PopScope`. Contract re-synced for the `back` message.
-- A form that is navigated away after it opened now fails (not retryable) instead of staying on screen; system Back follows the form's visibility; failed hidden forms no longer hold preparation capacity.
-- **Experimental: the system Back goes back one Lead Generation form stage.** `LeadFormController.handleBack()` hands the press to the visible form (it goes back one stage with answers kept, or asks to close through `LeadFormHost.onRequestClose`) and returns `false`, sending nothing, before the form is visible, while hidden and after dispose. `LeadFormView` wires Android's system Back through it with a `PopScope`. Contract re-synced for the `back` message.
-- On Android the form's web view also refuses a form submission or any other page load than the form itself, and the form fails instead of showing another page.
-- E2E runner: scenarios schemaVersion 7 — `request.interactiveExperience` sent through the opt-in.
-- **Lead Generation opt-in, keys-only availability and
-  interactive experience decode.** `AdMoai.enableInteractiveExperiences(provider)`
-  declares that the app hosts the Lead Generation form and
-  `disableInteractiveExperiences()` withdraws it. The `LeadFormValueProvider`
-  lists the `StandardAttributeKey`s the app could fill (keys only; the value
-  lookup is added when forms can open). The request carries an
-  `InteractiveExperienceCapability` (`supported`, `availableAttributeKeys`) only
-  when the app enabled it. This version never advertises support because the
-  form surface is not in it yet, so enabling has no effect on requests until the
-  form controller ships. Each `Creative` exposes `interactiveExperience`: a
-  `LeadGenerationExperience` descriptor (type, formId, formInstanceId,
-  preparedVersionId, prefillAttributeKeys, expiresAt; the launch URL and
-  preparation token are not public), an `UnsupportedInteractiveExperience` for an
-  unknown or malformed one (treat the creative as not openable), or `null` for an
-  ordinary creative. Lead Generation ads are served on `apiVersion` `2025-11-01`
-  or later; the SDK warns when enabled without one.
+### Changed
 
-- **Lead Generation form controller and secure web view.**
-  `AdMoai.createLeadFormController(creative, presentation:, host:)` returns a
-  `LeadFormController` for a creative that carries a Lead Generation experience,
-  or `null` when the app has not opted in, the device cannot host the form, or the
-  creative has no usable experience. The controller prepares the form hidden
-  (`prepare()`), opens it on tap (`open()`), is told when the form is on screen
-  (`setVisible`), can `retry()` a retryable failure and is released with
-  `dispose()`; its `state` is a `ValueListenable<LeadFormState>`
-  (`LeadFormIdle`, `LeadFormPreparing`, `LeadFormPrepared`, `LeadFormActivating`,
-  `LeadFormReadyToShow`, `LeadFormVisible`, `LeadFormSubmitting`,
-  `LeadFormSubmitted`, `LeadFormFailed`, `LeadFormExpired`, `LeadFormDisposed`).
-  `LeadFormView(controller:)` shows the native form view the controller owns and
-  never recreates it on a rebuild. `FormPresentation` (`inline`, `fullScreen`)
-  tells the form whether to draw its own close button, and `LeadFormHost` is how
-  the form asks the app to close and to open the privacy policy or the
-  advertiser's website (`ExternalLinkPurpose`); the app opens those links outside
-  the form. The form runs in a locked-down web view that only the form's own
-  origin can talk to (Android `WebView`, iOS `WKWebView`); the preparation token
-  and the form's messages are never logged. The SDK now advertises Lead
-  Generation support only on a device that can host the form, so an app that
-  opted in is no longer served ads it cannot open on a device without it. New
-  Android dependency: `androidx.webkit:webkit:1.12.1`. iOS: the form needs iOS 14
-  or later; below that the SDK does not advertise support. A form message in which any
-  JSON object repeats a key is refused.
+- **Breaking: the iOS minimum is now 14.0** (was 12.0): the pod and the Swift package declare it, because the form needs iOS 14. Set `platform :ios, '14.0'` in your Podfile and the Runner target's deployment target to 14.0 or later. Android's minimum stays `minSdk 21`.
+- `LeadFormView` takes `gestureRecognizers`, so a form inside a scrolling list can scroll.
 
-- **Lead Generation prefill, form events, hidden-form bound and
-  user-change disposal.** `LeadFormValueProvider.lookUpValues(keys)` is called
-  only after the viewer opened a form and it activated, only with the standard
-  keys that form requests; answer from what the app already holds, never from a
-  server. An answer later than the shared contract's lookup time, one that
-  throws, or one that arrives after the form was disposed or the user changed is
-  ignored, and values the contract does not allow (blank, over the length bound,
-  a gender outside the options) are left out. The values are never logged and
-  are not kept after the prefill message. The controller also fires the tracking
-  URL of each form event (form open, form start, website click) the activation
-  authorized, once per event, through the SDK's tracking transport; it never
-  fires the creative's click. At most as many forms as the contract allows stay
-  loaded and hidden at once: a further `prepare()` stays idle and `open()` loads
-  it anyway. `AdMoai.disposeAllLeadForms()` disposes every form; the SDK also
-  disposes them when the user id changes (`AdMoai.userConfig` is now a getter and
-  setter, source-compatible), when `disableInteractiveExperiences()` is called
-  and when `enableInteractiveExperiences` is given a different provider.
-  **Breaking for providers:** `LeadFormValueProvider` gains
-  `Future<Map<StandardAttributeKey, String>> lookUpValues(Set<StandardAttributeKey> keys)`;
-  an implementation with no values returns an empty map.
-
-- **Internal: Lead Generation bridge protocol validator.** Groundwork for the
-  form surface, not a public API: the message validator the SDK will use between
-  the app and the hosted form (size, envelope, instance, channel, payload and
-  order checks read from the shared contract), plus the channel minting. Nothing
-  is exported and no behaviour changes.
-  A `submitted` or `submit_failed` with no unanswered `submitting` is refused as
-  out of order, and `submit_failed` accepts the codes `unauthorized`,
-  `form_not_available` and `invalid_request`.
-
-- **Docs: Lead Generation how-to.** README: Lead Generation, a step-by-step
-  integration guide (opt-in with and without prefill, controller, tap, visibility,
-  host, state, dispose) whose examples are compile-checked.
-  The Lead Generation API is public and stable, the same as in the iOS and
-  Android SDKs.
-  README Requirements now state the real minimums: Flutter 3.27+ (Dart 3.6+)
-  and Android API 21+ (the plugin's `minSdk`).
-  The Event Tracking section states that each beacon is attempted once (no
-  retry, unlike the native Android SDK).
-
-### Fixed
-
-- Lead Generation form controller: a form disposed by a listener while it publishes stays disposed and sends nothing more, a listener that shows the form on `LeadFormReadyToShow` no longer makes it send `became_visible` twice, a prefill that cannot be sent fails the form (`bridge_error`, not retryable) instead of leaving it activating forever, and on Android (API 24+) a main-frame navigation the page starts now fails the form with `navigation_blocked`.
-- Lead Generation failure codes match the iOS and Android SDKs: a page that reloads after the form opened reports `reloaded` (was `page_reloaded`), `renderer_gone` is retryable until the form was opened (`retry()` recreates the view), and `retryable` is never true for a preparation failure the contract's `error-codes.json` marks final (the file is now synced and embedded with the contract).
-- Lead Generation load failures report `form_not_available` (404 or another 4xx except 408 and 429, not retryable), `temporary_failure` (5xx, 429, 408 or no network, retryable) or `navigation_blocked`, the same codes as the Android SDK; iOS no longer reports its own cancelled navigations as a failure.
-- The Android plugin now declares minSdk 21, matching the documented minimum.
-- Lead Generation form review follow-ups: an explicit `:443` no longer makes the
-  form's origin differ from the page's; a binary (ArrayBuffer) message from the
-  page is ignored instead of throwing; page navigation is also blocked on
-  Android 5.0 to 5.1 and 6.0; a retry after a load failure always shows the
-  replacement form view; a listener that opens the form on `LeadFormPrepared`
-  activates it once; a form that expires while it loads is never activated.
+- `AdMoai.userConfig` is now a getter and a setter (source-compatible). Setting a different user id disposes every Lead Generation form.
+- `pubspec.yaml` states the real Flutter floor (`>=3.27.0`) instead of `>=1.17.0`.
+- README: the Lead Generation section is a complete implementation guide, in the same outline as the iOS and Android READMEs. Every snippet compiles in CI (`tool/readme_snippets.sh`). Requirements and badges now state Flutter 3.27+ and Dart 3.6+.
 
 ## 0.8.0 - 2026-11-18
 

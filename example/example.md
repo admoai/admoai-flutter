@@ -2,7 +2,9 @@
 
 The smallest complete integration: initialize the SDK, request an ad for a placement, read
 its content and report the impression. The [README](https://github.com/admoai/admoai-flutter#readme)
-covers every feature (video, Journey Ads, Sponsored Pins, targeting, tracking).
+covers every feature (video, Journey Ads, Sponsored Pins, targeting, tracking). For Lead
+Generation ads, its section [Lead Generation forms](https://github.com/admoai/admoai-flutter#lead-generation-forms)
+has a complete, compile-checked example.
 
 ```dart
 import 'package:admoai/admoai.dart';
