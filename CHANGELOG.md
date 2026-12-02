@@ -1,4 +1,4 @@
-## 0.9.0 - 2026-12-03
+## 0.9.0
 
 ### Added
 
@@ -17,7 +17,7 @@
   - **Prefill.** `lookUpValues` is called only after the viewer opened a form and it activated, only for the keys that form asks for, within 1.5 s. Blank, over-long and off-catalog values are dropped. Values are never logged or kept.
   - **Form events.** The SDK fires form open, form start and website click from the URLs the activation authorized: once per form instance, with three attempts (at once, then after 1 s and 2 s). The website click is fired only when its link was handed to the app. The SDK never fires the creative's click or impression.
   - **Lifecycle.**
-    - Handshake and visibility deadlines count foreground time only. A ready form the app does not show within 30 s fails retryably, and `retry()` shows it again. A refused answer to the step in flight ends the form with `bridge_error`.
+    - Handshake deadlines count foreground time only. A ready form the app does not show within 30 s fails retryably, and `retry()` shows it again; that clock runs only while the app is in the foreground, the form's view is mounted in the route on top with TickerMode on, and the app's last `setVisible` report is not `false`. A refused answer to the step in flight ends the form with `bridge_error`.
     - Handshake deadlines from the contract pack: a page that does not answer in time fails with `temporary_failure` (retryable), and `retry()` loads it again.
     - A viewer's open survives retries, and `open()` after a retryable failure retries.
     - Expiry is judged by the server's clock (the response's `Date`) on a monotonic clock.

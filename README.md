@@ -236,7 +236,8 @@ and `creative.metadata?.skipOffsetSeconds` (`int?`) directly.
 
 ## Event Tracking
 
-**The SDK never fires anything automatically.** You call a `fire*` method when the
+**The SDK never fires anything automatically, except the Lead Generation form's own events**
+(see [Lead Generation forms](#lead-generation-forms)). You call a `fire*` method when the
 event happens in your UI. Each one fires the exact URL the server returned,
 verbatim — never parse, rebuild, or append to a tracking URL; the identity is
 inside the opaque `?e=` token.
@@ -1554,9 +1555,11 @@ class _LeadAdState extends State<LeadAd>
         state is LeadFormDisposed ||
         (state is LeadFormFailed && !state.retryable);
     if (!ended) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && identical(_controller, controller)) _finish();
-    });
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (mounted && identical(_controller, controller)) _finish();
+      })
+      ..ensureVisualUpdate(); // a frame comes even when nothing else changed
   }
 
   void _onTap() {
@@ -1632,8 +1635,11 @@ class _LeadAdState extends State<LeadAd>
     }
     if (controller == null) return;
     controller.state.removeListener(_onState);
-    controller.setVisible(false);
-    unawaited(controller.dispose());
+    // Not during build or teardown: release it right after.
+    scheduleMicrotask(() {
+      controller.setVisible(false);
+      unawaited(controller.dispose());
+    });
   }
 
   @override
@@ -1737,9 +1743,11 @@ class _LeadFormFrameState extends State<LeadFormFrame> {
   /// Visible means: mounted, its route on top, the app in the foreground. The
   /// form shows itself once it is ready, under your loading UI until then.
   void _report() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) widget.controller.setVisible(_routeOnTop && _appResumed);
-    });
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) {
+        if (mounted) widget.controller.setVisible(_routeOnTop && _appResumed);
+      })
+      ..ensureVisualUpdate(); // a frame comes even in the background
   }
 
   @override
@@ -1923,7 +1931,7 @@ On the viewer's tap, in this order:
    - **Your loading UI always offers Close.** Before the form is visible it draws no close button of its own.
 5. Call `controller.setVisible(true)` as soon as the screen with the view is on screen, even while your loading UI covers it, and `setVisible(false)` when it is not: the card collapsed, another route on top, the app in the background.
    - The SDK tells the form it is visible only once the form is ready, so a ready form goes `LeadFormVisible` at once.
-   - A form that is ready, with its view on screen, but not reported visible within 30 seconds fails with `temporary_failure`, retryable; `retry()` shows it again without loading it again. Only time with the view attached and on screen, and the app in the foreground, counts: a form that waits off screen never fails this way.
+   - A form that is ready, with its view on screen, but not reported visible within 30 seconds fails with `temporary_failure`, retryable; `retry()` shows it again without loading it again. The clock runs only while the app is in the foreground, the view is mounted in the route on top with TickerMode on, and your last `setVisible` report is not `false`. The SDK cannot see a view scrolled out of a list or kept in a hidden tab: report those with `setVisible(false)`, by the same rule, and the clock pauses.
    - **Visibility is yours to report on Flutter and Android.** The iOS SDK reports it by itself.
    - Form Open is counted only on real visibility. Without `setVisible(true)` the form stays hidden and nothing is counted.
 
@@ -2057,7 +2065,7 @@ Journey rules (see [Journey Ads](#journey-ads)):
 - **Rotation and rebuilds.** The controller owns the native view, and `LeadFormView` only attaches it. A rebuild or a rotation never reloads the form or loses what the viewer typed. Keep the controller in a `State` (or your own model) that outlives the rebuild.
 - **Process death.** A form does not survive it. Request a new ad when your app comes back.
 - **Inside a scrolling list.** Pass `gestureRecognizers: {Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new)}` to `LeadFormView` (as the inline quick start does), or a drag on the form scrolls the list instead of the form and the lower fields stay out of reach.
-- **Lazy lists.** A list disposes a card that scrolls away, and with it an opened inline form and what the viewer typed. Keep the opened card alive (the quick start uses `AutomaticKeepAliveClientMixin`), or keep the controller above the list. Fire the impression once per served ad, not once per build.
+- **Lazy lists.** A list disposes a card that scrolls away, and with it an opened inline form and what the viewer typed. Keep the opened card alive (the quick start uses `AutomaticKeepAliveClientMixin`), or keep the controller above the list. Fire the impression once per served ad, not once per build. A kept-alive card scrolled out of view is still mounted: call `setVisible(false)` while it is out of view (for example from a visibility detector) and `setVisible(true)` when it returns, so the form is not counted as seen and Back stays yours.
 - **Keyboard and insets.** These are yours:
   - full screen: put the view in a `Scaffold` (it resizes for the keyboard) and a `SafeArea`;
   - inline: give it a fixed height and keep the card above the keyboard.
