@@ -168,16 +168,7 @@ internal class SecureFormWebView(
         }
         // No link or image menu on a long press (it could open the link
         // elsewhere). Selecting text in a field still works.
-        webView.setOnLongClickListener { v ->
-            when ((v as WebView).hitTestResult.type) {
-                WebView.HitTestResult.SRC_ANCHOR_TYPE,
-                WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE,
-                WebView.HitTestResult.IMAGE_TYPE,
-                WebView.HitTestResult.ANCHOR_TYPE,
-                -> true
-                else -> false
-            }
-        }
+        webView.setOnLongClickListener { v -> LeadFormRules.consumesLongPress((v as WebView).hitTestResult.type) }
         webView.isHapticFeedbackEnabled = false
         val gate = MessageGate(launchOrigin) { text -> onEvent(SurfaceEventKind.MESSAGE, text) }
         binder.bind(webView, LeadFormRules.BRIDGE_NAME, setOf(launchOrigin)) { sourceOrigin, isMainFrame, isText, data, replyTo ->
@@ -306,9 +297,7 @@ internal class SecureFormWebView(
         // The text selection toolbar keeps copy and paste but offers no Share,
         // Web search or text-processing apps, which would leave the app.
         if (android.os.Build.VERSION.SDK_INT >= 24) {
-            settings.disabledActionModeMenuItems = WebSettings.MENU_ITEM_SHARE or
-                WebSettings.MENU_ITEM_WEB_SEARCH or
-                WebSettings.MENU_ITEM_PROCESS_TEXT
+            settings.disabledActionModeMenuItems = LeadFormRules.LEAVING_SELECTION_ITEMS
         }
     }
 

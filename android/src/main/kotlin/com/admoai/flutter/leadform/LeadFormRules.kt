@@ -46,6 +46,25 @@ internal object LeadFormRules {
         return origin + path + (uri.rawQuery?.let { "?$it" } ?: "")
     }
 
+    /**
+     * The text selection toolbar items that would leave the app (Share, Web search, other apps'
+     * text processing). Copy, paste and select all stay.
+     */
+    const val LEAVING_SELECTION_ITEMS =
+        android.webkit.WebSettings.MENU_ITEM_SHARE or
+            android.webkit.WebSettings.MENU_ITEM_WEB_SEARCH or
+            android.webkit.WebSettings.MENU_ITEM_PROCESS_TEXT
+
+    /** True when a long press on this hit type is consumed: a link or an image, whose menu could open it elsewhere. */
+    fun consumesLongPress(hitType: Int): Boolean = when (hitType) {
+        android.webkit.WebView.HitTestResult.SRC_ANCHOR_TYPE,
+        android.webkit.WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE,
+        android.webkit.WebView.HitTestResult.IMAGE_TYPE,
+        android.webkit.WebView.HitTestResult.ANCHOR_TYPE,
+        -> true
+        else -> false
+    }
+
     /** True when two origins are the same, ignoring case and a trailing slash. */
     fun sameOrigin(a: String, b: String): Boolean =
         a.trimEnd('/').equals(b.trimEnd('/'), ignoreCase = true)

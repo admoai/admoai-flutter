@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show PlatformException;
 
 import '../models/interactive_experience.dart';
 import 'bridge_protocol.dart';
@@ -46,6 +47,7 @@ class LeadFormController {
     required Duration Function() deadlineClock,
     required String channel,
     required void Function(String) log,
+    required void Function(String) warn,
     required LeadFormValueProvider valueProvider,
     required void Function(String) fireTracking,
     required LeadFormRegistry? registry,
@@ -66,6 +68,7 @@ class LeadFormController {
         _deadlineStamp = leadGenerationDeadline(descriptor),
         _channel = channel,
         _log = log,
+        _warn = warn,
         _launch = leadGenerationLaunch(descriptor),
         _id = 'lead_form_${_nextId++}',
         _session = BridgeSession(
@@ -92,6 +95,7 @@ class LeadFormController {
   final LeadGenerationDeadline? _deadlineStamp;
   final String _channel;
   final void Function(String) _log;
+  final void Function(String) _warn;
   final ({Uri launchUrl, String preparationToken}) _launch;
   final String _id;
 
@@ -118,6 +122,8 @@ class LeadFormController {
   bool _pendingOpen = false;
   int _surfaceGeneration = 0;
   bool _visibleRequested = false;
+  // The app's last setVisible report, or null before its first.
+  bool? _appReportedVisible;
   bool _visibleOnWire = false;
   bool _activateSent = false;
   bool _activatedReceived = false;
@@ -229,7 +235,10 @@ class LeadFormController {
   /// Tells the form whether the app is showing it right now. Repeating the same
   /// value does nothing.
   void setVisible(bool visible) {
-    if (_disposed || visible == _visibleRequested) return;
+    if (_disposed) return;
+    _appReportedVisible = visible;
+    _syncDeadlineClock();
+    if (visible == _visibleRequested) return;
     _visibleRequested = visible;
     switch (_state.value) {
       case LeadFormReadyToShow():
@@ -371,9 +380,10 @@ class LeadFormController {
     _syncDeadlineClock();
   }
 
-  // Whether the form's view is attached and on screen (reported by
-  // LeadFormView). The bound on showing a ready form counts only that time.
-  bool _viewOnScreen = false;
+  // The LeadFormView instances that report themselves on screen. The bound on
+  // showing a ready form counts only while at least one does.
+  final Set<Object> _viewsOnScreen = <Object>{};
+  bool get _viewOnScreen => _viewsOnScreen.isNotEmpty;
 
   bool get _deadlineArmed => _waitingFor.isNotEmpty || _waitingForVisible;
 
@@ -383,11 +393,15 @@ class LeadFormController {
   }
 
   /// Runs the deadline's clock while the app is in the foreground and, for the
-  /// visible bound, while the form's view is on screen; pauses it otherwise and
-  /// resumes with the time left.
+  /// visible bound, only while the form's view is on screen (mounted in the
+  /// route on top, with TickerMode on, as LeadFormView reports it) and the
+  /// app's last setVisible report is not false; pauses it otherwise and resumes
+  /// with the time left.
   void _syncDeadlineClock() {
     if (!_deadlineArmed || _disposed) return;
-    final running = _foreground.value && (!_waitingForVisible || _viewOnScreen);
+    final running = _foreground.value &&
+        (!_waitingForVisible ||
+            (_viewOnScreen && _appReportedVisible != false));
     if (running) {
       if (_deadline == null) _runDeadline();
     } else if (_deadline != null) {
@@ -482,9 +496,15 @@ class LeadFormController {
       // A late answer for a view already replaced (a retry) changes nothing.
       if (_disposed || generation != _surfaceGeneration) return;
       _log('Lead form surface not created (${e.runtimeType})');
-      // This device cannot host the form: stop declaring support, so no more
-      // forms are served that would fail the same way.
-      LeadFormSurface.markUnavailable();
+      // Only a web view the device itself cannot create (not one creative's
+      // refused address) means no form can open here: stop declaring support,
+      // so no more forms are served that would fail the same way.
+      if (e is PlatformException && e.code == 'create_failed') {
+        if (LeadFormSurface.markUnavailable()) {
+          _warn('Lead Generation is off until the app restarts: this device '
+              'could not create the form view');
+        }
+      }
       _failTerminal('surface_unavailable');
       return;
     }
@@ -976,6 +996,7 @@ LeadFormController buildLeadFormController({
   Duration Function()? deadlineClock,
   String? channel,
   void Function(String)? log,
+  void Function(String)? warn,
   required LeadFormValueProvider valueProvider,
   void Function(String)? fireTracking,
   LeadFormRegistry? registry,
@@ -993,6 +1014,7 @@ LeadFormController buildLeadFormController({
       deadlineClock: deadlineClock ?? _elapsedSinceStart,
       channel: channel ?? mintBridgeChannel(),
       log: log ?? (_) {},
+      warn: warn ?? log ?? (_) {},
       valueProvider: valueProvider,
       fireTracking: fireTracking ?? (_) {},
       registry: registry,
@@ -1026,13 +1048,22 @@ Future<void> leadFormStartQueued(LeadFormController controller) =>
 bool leadFormIsIdle(LeadFormController controller) =>
     !controller._disposed && controller._state.value is LeadFormIdle;
 
-/// SDK-internal: [LeadFormView] reports whether [controller]'s view is attached
-/// and on screen.
-void leadFormViewOnScreen(LeadFormController controller, bool onScreen) {
-  if (controller._viewOnScreen == onScreen) return;
-  controller._viewOnScreen = onScreen;
-  controller._syncDeadlineClock();
+/// SDK-internal: [LeadFormView] reports whether its view of [controller]
+/// (identified by [view]) is attached and on screen. Each view counts on its
+/// own, so one view going away never hides another that is on screen.
+void leadFormViewOnScreen(LeadFormController controller, bool onScreen,
+    {Object view = _soleView}) {
+  final changed = onScreen
+      ? controller._viewsOnScreen.add(view)
+      : controller._viewsOnScreen.remove(view);
+  if (changed) controller._syncDeadlineClock();
 }
+
+const Object _soleView = Object();
+
+/// SDK-internal: whether [controller]'s view is reported on screen. For tests.
+bool leadFormViewIsOnScreen(LeadFormController controller) =>
+    controller._viewOnScreen;
 
 /// SDK-internal: the id of the native view [controller] owns.
 String leadFormSurfaceId(LeadFormController controller) =>

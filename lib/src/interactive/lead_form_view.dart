@@ -50,8 +50,8 @@ class _LeadFormViewState extends State<LeadFormView> {
     super.didUpdateWidget(oldWidget);
     if (!identical(oldWidget.controller, widget.controller)) {
       _ready = leadFormSurfaceReady(widget.controller);
-      leadFormViewOnScreen(oldWidget.controller, false);
-      leadFormViewOnScreen(widget.controller, _onScreen);
+      leadFormViewOnScreen(oldWidget.controller, false, view: this);
+      leadFormViewOnScreen(widget.controller, _onScreen, view: this);
     }
   }
 
@@ -60,14 +60,19 @@ class _LeadFormViewState extends State<LeadFormView> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // Off screen while another route covers this one (or it is offstage).
-    _onScreen = ModalRoute.isCurrentOf(context) ?? true;
-    leadFormViewOnScreen(widget.controller, _onScreen);
+    // On screen: mounted, in the route on top, and with TickerMode on (off for
+    // an offstage subtree, a covered parent route or a state-keeping
+    // Visibility). A view scrolled out of a list is not detected: report it
+    // with setVisible(false).
+    _onScreen = (ModalRoute.isCurrentOf(context) ?? true) &&
+        // ignore: deprecated_member_use
+        TickerMode.of(context);
+    leadFormViewOnScreen(widget.controller, _onScreen, view: this);
   }
 
   @override
   void dispose() {
-    leadFormViewOnScreen(widget.controller, false);
+    leadFormViewOnScreen(widget.controller, false, view: this);
     super.dispose();
   }
 
@@ -78,8 +83,9 @@ class _LeadFormViewState extends State<LeadFormView> {
     return ValueListenableBuilder<bool>(
       valueListenable: leadFormBackHandled(widget.controller),
       child: _surface(context),
+      // Back goes to the form only while its view is on screen.
       builder: (context, handled, child) => PopScope(
-        canPop: !handled,
+        canPop: !(handled && _onScreen),
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop) widget.controller.handleBack();
         },

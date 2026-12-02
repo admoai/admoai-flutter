@@ -61,6 +61,11 @@ final class SecureFormWebView: NSObject, WKScriptMessageHandler, WKNavigationDel
     controller.addUserScript(
       WKUserScript(
         source: LeadFormScripts.bridge, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    // No link or image callout on a long press: set through the style property
+    // from script, which the form's style policy allows (an inline rule it would refuse).
+    controller.addUserScript(
+      WKUserScript(
+        source: LeadFormScripts.noCallout, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
     // No location prompt can come from the form (WebKit has no delegate for it on iOS).
     controller.addUserScript(
       WKUserScript(

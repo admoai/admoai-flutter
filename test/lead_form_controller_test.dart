@@ -1189,14 +1189,46 @@ void main() {
     });
 
     test('a view that cannot be created fails closed', () async {
+      LeadFormSurface.setSupportedForTesting(true);
       final r = rig();
       r.surface.failCreate = true;
       await r.controller.prepare();
       expect(r.state, const LeadFormFailed('surface_unavailable', false));
       expect(r.logs.join('\n'), isNot(contains('index.html')));
-      // The device stops declaring support: no more forms it cannot open.
+      // The device stops declaring support: no more forms it cannot open, and
+      // the integrator is warned once.
       expect(LeadFormSurface.isSupportedCached, isFalse);
       expect(await LeadFormSurface.isSupported(), isFalse);
+      expect(r.logs.where((l) => l.contains('off until the app restarts')),
+          hasLength(1));
+      final again = rig();
+      again.surface.failCreate = true;
+      await again.controller.prepare();
+      expect(again.logs.where((l) => l.contains('off until the app restarts')),
+          isEmpty);
+    });
+
+    test('a refused launch address fails that form only', () async {
+      LeadFormSurface.setSupportedForTesting(true);
+      final r = rig();
+      r.surface
+        ..failCreate = true
+        ..failCreateCode = 'bad_address';
+      await r.controller.prepare();
+      expect(r.state, const LeadFormFailed('surface_unavailable', false));
+      expect(LeadFormSurface.isSupportedCached, isTrue);
+    });
+
+    test('the visible bound pauses while the app reports the form hidden',
+        () async {
+      final r = await readyToShow();
+      leadFormViewOnScreen(r.controller, true);
+      r.timers.advance(10000);
+      r.controller.setVisible(false); // the app: not on screen right now
+      r.timers.advance(60000);
+      expect(r.state, isA<LeadFormReadyToShow>());
+      r.controller.setVisible(true);
+      expect(r.state, isA<LeadFormVisible>());
     });
 
     test('a message that cannot be posted fails closed', () async {

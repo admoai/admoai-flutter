@@ -547,6 +547,7 @@ class AdMoai {
         presentation: presentation,
         host: host,
         log: config.logger.fine,
+        warn: config.logger.warning,
         valueProvider: provider,
         fireTracking: _fireFormEvent,
         registry: _leadForms,

@@ -130,6 +130,7 @@ class FakeSurface extends LeadFormSurface {
   final destroyed = <String>[];
   final _events = StreamController<SurfaceEvent>.broadcast(sync: true);
   bool failCreate = false;
+  String failCreateCode = 'create_failed';
   bool failPost = false;
   Future<void>? createGate;
 
@@ -140,7 +141,7 @@ class FakeSurface extends LeadFormSurface {
   Future<void> create(String id, Uri url) async {
     final gate = createGate;
     if (gate != null) await gate;
-    if (failCreate) throw PlatformException(code: 'create_failed');
+    if (failCreate) throw PlatformException(code: failCreateCode);
     created.add(FakeCreated(id, url));
   }
 

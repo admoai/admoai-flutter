@@ -7,9 +7,13 @@ import 'package:admoai/src/interactive/lead_form_controller.dart'
         buildLeadFormController,
         leadFormSurfaceGeneration,
         leadFormSurfaceId,
-        leadFormSurfaceReady;
+        leadFormSurfaceReady,
+        leadFormViewIsOnScreen;
 import 'package:admoai/src/interactive/secure_form_surface.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart'
+    show MaterialApp, MaterialPageRoute, Scaffold;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -287,6 +291,80 @@ void main() {
       debugDefaultTargetPlatformOverride = null;
       await tester.runAsync(c.controller.dispose);
     });
+
+    testWidgets(
+        'reports itself on screen only mounted, in the route on top, with '
+        'TickerMode on', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      final c = _Controller(surface: _Surface(sync: true));
+      await tester.runAsync(c.controller.prepare);
+      Widget view() => SizedBox(
+          width: 100,
+          height: 100,
+          child: LeadFormView(controller: c.controller));
+      Widget ticker(bool on) => Directionality(
+          textDirection: TextDirection.ltr,
+          child: TickerMode(enabled: on, child: view()));
+
+      await tester.pumpWidget(ticker(false));
+      expect(leadFormViewIsOnScreen(c.controller), isFalse,
+          reason: 'TickerMode off');
+      await tester.pumpWidget(ticker(true));
+      expect(leadFormViewIsOnScreen(c.controller), isTrue);
+
+      final nav = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+          MaterialApp(navigatorKey: nav, home: Scaffold(body: view())));
+      await tester.pumpAndSettle();
+      // The view the tree replaced going away does not hide the new one.
+      expect(leadFormViewIsOnScreen(c.controller), isTrue);
+      unawaited(nav.currentState!
+          .push(MaterialPageRoute<void>(builder: (_) => const SizedBox())));
+      await tester.pumpAndSettle();
+      expect(leadFormViewIsOnScreen(c.controller), isFalse,
+          reason: 'a route on top');
+      nav.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(leadFormViewIsOnScreen(c.controller), isTrue);
+
+      await tester.pumpWidget(const SizedBox());
+      expect(leadFormViewIsOnScreen(c.controller), isFalse,
+          reason: 'unmounted');
+      debugDefaultTargetPlatformOverride = null;
+      await tester.runAsync(c.controller.dispose);
+    });
+
+    for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+      testWidgets(
+          'hands its gesture recognizers to the platform view on $platform',
+          (tester) async {
+        debugDefaultTargetPlatformOverride = platform;
+        final c = _Controller(surface: _Surface(sync: true));
+        await tester.runAsync(c.controller.prepare);
+        final eager = <Factory<OneSequenceGestureRecognizer>>{
+          Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new)
+        };
+        await tester.pumpWidget(Directionality(
+          textDirection: TextDirection.ltr,
+          child: SizedBox(
+              width: 100,
+              height: 100,
+              child: LeadFormView(
+                  controller: c.controller, gestureRecognizers: eager)),
+        ));
+        final passed = platform == TargetPlatform.android
+            ? tester
+                .widget<AndroidView>(find.byType(AndroidView))
+                .gestureRecognizers
+            : tester
+                .widget<UiKitView>(find.byType(UiKitView))
+                .gestureRecognizers;
+        expect(passed, same(eager));
+        await tester.pumpWidget(const SizedBox());
+        debugDefaultTargetPlatformOverride = null;
+        await tester.runAsync(c.controller.dispose);
+      });
+    }
   });
 }
 

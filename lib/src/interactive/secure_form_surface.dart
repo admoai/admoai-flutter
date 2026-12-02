@@ -130,10 +130,21 @@ abstract class LeadFormSurface {
 
   /// The device turned out unable to create the view: from now on it does not
   /// host the form, so the SDK stops declaring support for this process.
-  static void markUnavailable() {
+  /// Returns true the first time (so the caller warns once).
+  static bool markUnavailable() {
+    final first = !(_supportedKnown && !_supportedValue);
     _supported = Future<bool>.value(false);
     _supportedKnown = true;
     _supportedValue = false;
+    return first;
+  }
+
+  /// Sets the cached support answer. For tests.
+  @visibleForTesting
+  static void setSupportedForTesting(bool supported) {
+    _supported = Future<bool>.value(supported);
+    _supportedKnown = true;
+    _supportedValue = supported;
   }
 
   /// Forgets the cached [isSupported] answer. For tests.

@@ -78,6 +78,13 @@ enum LeadFormScripts {
 }
 
 extension LeadFormScripts {
+  /// The long-press callout (Open, Copy, Share, Save to Photos) off for the whole document.
+  static let noCallout = """
+    (function () {
+      try { document.documentElement.style.setProperty('-webkit-touch-callout', 'none'); } catch (e) {}
+    })();
+    """
+
   /// Every geolocation request fails at once with PERMISSION_DENIED, so no prompt appears.
   static let denyGeolocation = """
     (function () {
