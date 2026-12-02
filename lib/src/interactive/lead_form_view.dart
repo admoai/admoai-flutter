@@ -60,8 +60,8 @@ class _LeadFormViewState extends State<LeadFormView> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // TickerMode is off while the view's route is covered or offstage.
-    _onScreen = TickerMode.of(context);
+    // Off screen while another route covers this one (or it is offstage).
+    _onScreen = ModalRoute.isCurrentOf(context) ?? true;
     leadFormViewOnScreen(widget.controller, _onScreen);
   }
 
