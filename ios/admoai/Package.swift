@@ -4,7 +4,7 @@ import PackageDescription
 let package = Package(
     name: "admoai",
     platforms: [
-        .iOS("12.0")
+        .iOS("14.0")
     ],
     products: [
         .library(name: "admoai", targets: ["admoai"])

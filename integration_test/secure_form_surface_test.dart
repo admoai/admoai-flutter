@@ -233,6 +233,9 @@ void main() {
     }
     await form.send('navigate');
     await form.quiet();
+    // Refused and reported on both platforms: the controller ends the form.
+    await form.waitForFailure();
+    expect(form.failed, isTrue);
     // Still the same document: it answers, over a bridge only the form's origin has.
     await form.send('still-here');
     await form.waitFor(3);
@@ -267,7 +270,9 @@ void main() {
       expect(requests.where((r) => r.contains('other.appassets.example')),
           isEmpty);
     } else {
-      // iOS cancels the navigation: the same document still answers.
+      // iOS cancels the navigation and reports it: the controller ends the form.
+      await form.waitForFailure();
+      expect(form.failed, isTrue);
       await form.send('still-here');
       await form.waitFor(2);
       expect(form.received.last, 'echo:still-here');
@@ -298,6 +303,31 @@ void main() {
     await form.send('files');
     await form.waitFor(3);
     expect(form.received.last, 'files:refused,refused,refused');
+  });
+
+  // Beyond the feature: the controller's retry after a missed deadline loads the
+  // same address again in a new view. That must be a new page, and the old one
+  // must say nothing more.
+  surfaceTest('a second load of the same address in a new view is a new page',
+      (tester) async {
+    final first = await open(tester);
+    await first.waitFor(2);
+    await first.send('remember-me');
+    await first.waitFor(3);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await first.destroy();
+
+    final second = await open(tester);
+    expect(second.url.toString(), first.url.toString());
+    await second.waitFor(2);
+    // A fresh page: it starts over with its greeting and knows nothing sent to
+    // the first one.
+    expect(second.received.first, 'hello');
+    expect(second.received, isNot(contains('echo:remember-me')));
+    final before = first.received.length;
+    await Future<void>.delayed(const Duration(seconds: 1));
+    expect(first.received.length, before,
+        reason: 'the replaced page says nothing more');
   });
 
   surfaceTest('destroying the view removes the bridge', (tester) async {
@@ -411,6 +441,17 @@ class _Form {
     while (received.length < count) {
       if (DateTime.now().isAfter(deadline)) {
         fail('timed out waiting for $count message(s); got $received');
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+  }
+
+  /// Waits until the view reported a load failure, or fails after 15 s.
+  Future<void> waitForFailure() async {
+    final deadline = DateTime.now().add(const Duration(seconds: 15));
+    while (!failed) {
+      if (DateTime.now().isAfter(deadline)) {
+        fail('timed out waiting for the view to report a refused navigation');
       }
       await Future<void>.delayed(const Duration(milliseconds: 50));
     }

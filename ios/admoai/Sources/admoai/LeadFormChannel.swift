@@ -101,7 +101,8 @@ final class LeadFormChannel: NSObject, FlutterPlugin {
         launchURL: launch,
         onEvent: { [weak self] kind, text in self?.emit(id: id, kind: kind, text: text) })
     else {
-      result(FlutterError(code: "create_failed", message: nil, details: nil))
+      // The only refusal: a launch address that is not https with a host.
+      result(FlutterError(code: "bad_address", message: nil, details: nil))
       return
     }
     views.put(id, view)

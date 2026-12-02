@@ -7,9 +7,14 @@ import 'package:admoai/src/interactive/lead_form_controller.dart'
         buildLeadFormController,
         leadFormSurfaceGeneration,
         leadFormSurfaceId,
-        leadFormSurfaceReady;
+        leadFormBackHandled,
+        leadFormSurfaceReady,
+        leadFormViewIsOnScreen;
 import 'package:admoai/src/interactive/secure_form_surface.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart'
+    show MaterialApp, MaterialPageRoute, Scaffold;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -277,10 +282,121 @@ void main() {
       expect(second.key, isNot(first.key));
       expect((second.creationParams as Map)['generation'],
           leadFormSurfaceGeneration(c.controller));
+      // The id of the replacement view, never the previous one: the native
+      // side answers an unknown id with an empty view.
+      expect((second.creationParams as Map)['id'],
+          leadFormSurfaceId(c.controller));
+      expect((second.creationParams as Map)['id'],
+          isNot((first.creationParams as Map)['id']));
       await tester.pumpWidget(const SizedBox());
       debugDefaultTargetPlatformOverride = null;
       await tester.runAsync(c.controller.dispose);
     });
+
+    testWidgets(
+        'reports itself on screen only mounted, in the route on top, with '
+        'TickerMode on', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      final c = _Controller(surface: _Surface(sync: true));
+      await tester.runAsync(c.controller.prepare);
+      Widget view() => SizedBox(
+          width: 100,
+          height: 100,
+          child: LeadFormView(controller: c.controller));
+      Widget ticker(bool on) => Directionality(
+          textDirection: TextDirection.ltr,
+          child: TickerMode(enabled: on, child: view()));
+
+      await tester.pumpWidget(ticker(false));
+      expect(leadFormViewIsOnScreen(c.controller), isFalse,
+          reason: 'TickerMode off');
+      await tester.pumpWidget(ticker(true));
+      expect(leadFormViewIsOnScreen(c.controller), isTrue);
+
+      final nav = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(
+          MaterialApp(navigatorKey: nav, home: Scaffold(body: view())));
+      await tester.pumpAndSettle();
+      // The view the tree replaced going away does not hide the new one.
+      expect(leadFormViewIsOnScreen(c.controller), isTrue);
+      unawaited(nav.currentState!
+          .push(MaterialPageRoute<void>(builder: (_) => const SizedBox())));
+      await tester.pumpAndSettle();
+      expect(leadFormViewIsOnScreen(c.controller), isFalse,
+          reason: 'a route on top');
+      nav.currentState!.pop();
+      await tester.pumpAndSettle();
+      expect(leadFormViewIsOnScreen(c.controller), isTrue);
+
+      await tester.pumpWidget(const SizedBox());
+      expect(leadFormViewIsOnScreen(c.controller), isFalse,
+          reason: 'unmounted');
+      debugDefaultTargetPlatformOverride = null;
+      await tester.runAsync(c.controller.dispose);
+    });
+
+    testWidgets('takes Back only while its view is on screen', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      final c = _Controller(surface: _Surface(sync: true));
+      await tester.runAsync(c.controller.prepare);
+      // The form handles Back (its notifier, set directly for this test).
+      (leadFormBackHandled(c.controller) as ValueNotifier<bool>).value = true;
+      Widget ticker(bool on) => Directionality(
+          textDirection: TextDirection.ltr,
+          child: TickerMode(
+              enabled: on,
+              child: SizedBox(
+                  width: 100,
+                  height: 100,
+                  child: LeadFormView(controller: c.controller))));
+      bool canPop() => tester
+          .widget<PopScope<Object?>>(
+              find.byWidgetPredicate((w) => w is PopScope))
+          .canPop;
+
+      await tester.pumpWidget(ticker(true));
+      expect(canPop(), isFalse, reason: 'on screen: Back goes to the form');
+      await tester.pumpWidget(ticker(false));
+      expect(canPop(), isTrue, reason: "off screen: Back stays the app's");
+      await tester.pumpWidget(ticker(true));
+      expect(canPop(), isFalse);
+
+      await tester.pumpWidget(const SizedBox());
+      debugDefaultTargetPlatformOverride = null;
+      await tester.runAsync(c.controller.dispose);
+    });
+
+    for (final platform in [TargetPlatform.android, TargetPlatform.iOS]) {
+      testWidgets(
+          'hands its gesture recognizers to the platform view on $platform',
+          (tester) async {
+        debugDefaultTargetPlatformOverride = platform;
+        final c = _Controller(surface: _Surface(sync: true));
+        await tester.runAsync(c.controller.prepare);
+        final eager = <Factory<OneSequenceGestureRecognizer>>{
+          Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new)
+        };
+        await tester.pumpWidget(Directionality(
+          textDirection: TextDirection.ltr,
+          child: SizedBox(
+              width: 100,
+              height: 100,
+              child: LeadFormView(
+                  controller: c.controller, gestureRecognizers: eager)),
+        ));
+        final passed = platform == TargetPlatform.android
+            ? tester
+                .widget<AndroidView>(find.byType(AndroidView))
+                .gestureRecognizers
+            : tester
+                .widget<UiKitView>(find.byType(UiKitView))
+                .gestureRecognizers;
+        expect(passed, same(eager));
+        await tester.pumpWidget(const SizedBox());
+        debugDefaultTargetPlatformOverride = null;
+        await tester.runAsync(c.controller.dispose);
+      });
+    }
   });
 }
 
@@ -296,7 +412,7 @@ class _Controller {
         'preparationToken': 'tok',
         'expiresAt': '2999-01-01T00:00:00Z',
       }) as LeadGenerationExperience,
-      presentation: FormPresentation.inline,
+      presentation: LeadFormPresentation.inline,
       host: _Host(),
       surface: this.surface,
       valueProvider: NoPrefill(),
@@ -310,7 +426,7 @@ class _Controller {
 class _Host implements LeadFormHost {
   @override
   void onOpenExternalLink(
-      LeadFormController controller, ExternalLinkPurpose purpose, Uri url) {}
+      LeadFormController controller, LeadFormLinkPurpose purpose, Uri url) {}
 
   @override
   void onRequestClose(LeadFormController controller) {}

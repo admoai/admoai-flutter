@@ -34,6 +34,11 @@ Feature: Lead Generation opt-in and interactive experience descriptor
     When the app requests ads
     Then the request carries no interactiveExperience field
 
+  Scenario: The app can read back whether it opted in
+    Given an app that hosts the form
+    When it turns Lead Generation off
+    Then the SDK reports it enabled before and disabled after
+
   Scenario: A device that cannot host the form does not advertise Lead Generation
     Given an app that hosts the form on a device with no secure form surface
     When the app requests ads

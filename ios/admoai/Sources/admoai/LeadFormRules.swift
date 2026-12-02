@@ -77,6 +77,29 @@ enum LeadFormScripts {
     """
 }
 
+extension LeadFormScripts {
+  /// The long-press callout (Open, Copy, Share, Save to Photos) off for the whole document.
+  static let noCallout = """
+    (function () {
+      try { document.documentElement.style.setProperty('-webkit-touch-callout', 'none'); } catch (e) {}
+    })();
+    """
+
+  /// Every geolocation request fails at once with PERMISSION_DENIED, so no prompt appears.
+  static let denyGeolocation = """
+    (function () {
+      var geo = navigator.geolocation;
+      if (!geo) { return; }
+      var denied = { code: 1, message: 'denied', PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 };
+      var refuse = function (ok, fail) { if (typeof fail === 'function') { setTimeout(function () { fail(denied); }, 0); } return 0; };
+      try {
+        Object.defineProperty(geo, 'getCurrentPosition', { value: refuse, writable: false, configurable: false });
+        Object.defineProperty(geo, 'watchPosition', { value: refuse, writable: false, configurable: false });
+      } catch (e) {}
+    })();
+    """
+}
+
 /// What the page and the view report to Dart, by the names the Dart side reads.
 enum LeadFormEventKind: String {
   case message

@@ -4,8 +4,9 @@
 // the Dart parity table in test/device_signals_test.dart.
 import Flutter
 import UIKit
+import WebKit
 import XCTest
-import admoai
+@testable import admoai
 
 class RunnerTests: XCTestCase {
 
@@ -69,5 +70,20 @@ class RunnerTests: XCTestCase {
       done.fulfill()
     }
     wait(for: [done], timeout: 1)
+  }
+
+  /// The Lead Generation form's web view turns the long-press callout off (Open, Copy,
+  /// Share, Save to Photos on a link or image) with a script run on the page.
+  func testLeadFormWebViewTurnsTheLongPressCalloutOff() {
+    let view = SecureFormWebView(
+      launchURL: URL(string: "https://forms.example.com/runtime/index.html")!,
+      onEvent: { _, _ in })
+    XCTAssertNotNil(view)
+    let scripts = view?.webView.configuration.userContentController.userScripts ?? []
+    let callout = scripts.filter { $0.source == LeadFormScripts.noCallout }
+    XCTAssertEqual(callout.count, 1)
+    XCTAssertEqual(callout.first?.injectionTime, .atDocumentEnd)
+    XCTAssertTrue(LeadFormScripts.noCallout.contains("'-webkit-touch-callout', 'none'"))
+    view?.destroy()
   }
 }

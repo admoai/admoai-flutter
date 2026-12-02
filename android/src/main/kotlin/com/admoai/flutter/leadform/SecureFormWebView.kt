@@ -10,6 +10,12 @@ import android.graphics.Bitmap
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.ValueCallback
+import android.webkit.PermissionRequest
+import android.webkit.JsResult
+import android.webkit.JsPromptResult
+import android.webkit.GeolocationPermissions
+import android.net.Uri
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.WebChromeClient
@@ -112,7 +118,58 @@ internal class SecureFormWebView(
                 isUserGesture: Boolean,
                 resultMsg: android.os.Message,
             ): Boolean = false
+
+            // No prompt can come from the form: camera, microphone and other web
+            // permissions, location and the file chooser are refused at once.
+            override fun onPermissionRequest(request: PermissionRequest) = request.deny()
+
+            override fun onGeolocationPermissionsShowPrompt(
+                origin: String?,
+                callback: GeolocationPermissions.Callback?,
+            ) {
+                callback?.invoke(origin, false, false)
+            }
+
+            override fun onShowFileChooser(
+                webView: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?,
+            ): Boolean {
+                filePathCallback?.onReceiveValue(null)
+                return true
+            }
+
+            // JavaScript dialogs are answered without any UI.
+            override fun onJsAlert(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
+                result?.cancel()
+                return true
+            }
+
+            override fun onJsConfirm(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
+                result?.cancel()
+                return true
+            }
+
+            override fun onJsPrompt(
+                view: WebView?,
+                url: String?,
+                message: String?,
+                defaultValue: String?,
+                result: JsPromptResult?,
+            ): Boolean {
+                result?.cancel()
+                return true
+            }
+
+            override fun onJsBeforeUnload(view: WebView?, url: String?, message: String?, result: JsResult?): Boolean {
+                result?.confirm()
+                return true
+            }
         }
+        // No link or image menu on a long press (it could open the link
+        // elsewhere). Selecting text in a field still works.
+        webView.setOnLongClickListener { v -> LeadFormRules.consumesLongPress((v as WebView).hitTestResult.type) }
+        webView.isHapticFeedbackEnabled = false
         val gate = MessageGate(launchOrigin) { text -> onEvent(SurfaceEventKind.MESSAGE, text) }
         binder.bind(webView, LeadFormRules.BRIDGE_NAME, setOf(launchOrigin)) { sourceOrigin, isMainFrame, isText, data, replyTo ->
             if (!destroyed && gate.offer(isMainFrame, sourceOrigin, isText, data)) reply = replyTo
@@ -237,6 +294,11 @@ internal class SecureFormWebView(
         settings.setSupportMultipleWindows(false)
         settings.javaScriptCanOpenWindowsAutomatically = false
         settings.setGeolocationEnabled(false)
+        // The text selection toolbar keeps copy and paste but offers no Share,
+        // Web search or text-processing apps, which would leave the app.
+        if (android.os.Build.VERSION.SDK_INT >= 24) {
+            settings.disabledActionModeMenuItems = LeadFormRules.LEAVING_SELECTION_ITEMS
+        }
     }
 
     companion object {

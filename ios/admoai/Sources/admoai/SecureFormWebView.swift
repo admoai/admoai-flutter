@@ -22,7 +22,7 @@ final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
 /// - One injected object, `AdmoaiBridge`, exists only in the main frame; the app listens only to the
 ///   main frame at the launch origin and only to text messages.
 /// - Only the initial launch URL loads in the main frame; every other navigation, popup and frame
-///   load is cancelled. Website data is never persisted. The view is never inspectable.
+///   load is cancelled, and a refused main-frame navigation is reported as `blocked`. Website data is never persisted. The view is never inspectable.
 ///
 /// Nothing the page sends and no URL with a query string is ever logged. Main thread only.
 @available(iOS 14.0, *)
@@ -34,7 +34,6 @@ final class SecureFormWebView: NSObject, WKScriptMessageHandler, WKNavigationDel
   private let launchOrigin: LeadFormOrigin
   private let onEvent: (LeadFormEventKind, String?) -> Void
   private var launchConsumed = false
-  private var documentCommitted = false
   private var destroyed = false
 
   /// nil when [launchURL] is not an https URL with a host.
@@ -62,6 +61,16 @@ final class SecureFormWebView: NSObject, WKScriptMessageHandler, WKNavigationDel
     controller.addUserScript(
       WKUserScript(
         source: LeadFormScripts.bridge, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+    // No link or image callout on a long press: set through the style property
+    // from script, which the form's style policy allows (an inline rule it would refuse).
+    controller.addUserScript(
+      WKUserScript(
+        source: LeadFormScripts.noCallout, injectionTime: .atDocumentEnd, forMainFrameOnly: true))
+    // No location prompt can come from the form (WebKit has no delegate for it on iOS).
+    controller.addUserScript(
+      WKUserScript(
+        source: LeadFormScripts.denyGeolocation, injectionTime: .atDocumentStart,
+        forMainFrameOnly: false))
   }
 
   /// Loads the launch URL: the one load this view ever makes.
@@ -121,17 +130,14 @@ final class SecureFormWebView: NSObject, WKScriptMessageHandler, WKNavigationDel
       decisionHandler(.allow)
     } else {
       decisionHandler(.cancel)
-      // A main-frame navigation refused before the form's document committed (e.g. the launch
-      // URL redirecting) leaves no form at all: report it, or the controller waits forever. Once
-      // the form is on screen a refused navigation leaves it usable, so it stays silent.
-      if !destroyed, !documentCommitted, navigationAction.targetFrame?.isMainFrame == true {
+      // A main-frame navigation is refused and reported, before or after the form's document
+      // committed: the page tried to leave the form, so it can no longer be trusted, and the
+      // controller ends it (navigation_blocked), as on Android and in the native SDKs. A frame
+      // navigation is cancelled silently.
+      if !destroyed, navigationAction.targetFrame?.isMainFrame == true {
         fail("blocked")
       }
     }
-  }
-
-  func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-    documentCommitted = true
   }
 
   func webView(
@@ -171,6 +177,56 @@ final class SecureFormWebView: NSObject, WKScriptMessageHandler, WKNavigationDel
     for navigationAction: WKNavigationAction, windowFeatures: WKWindowFeatures
   ) -> WKWebView? {
     nil
+  }
+
+  /// No camera or microphone prompt can come from the form.
+  @available(iOS 15.0, *)
+  func webView(
+    _ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+    initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
+    decisionHandler: @escaping (WKPermissionDecision) -> Void
+  ) {
+    decisionHandler(.deny)
+  }
+
+  /// No motion or orientation prompt either.
+  @available(iOS 15.0, *)
+  func webView(
+    _ webView: WKWebView, requestDeviceOrientationAndMotionPermissionFor origin: WKSecurityOrigin,
+    initiatedByFrame frame: WKFrameInfo, decisionHandler: @escaping (WKPermissionDecision) -> Void
+  ) {
+    decisionHandler(.deny)
+  }
+
+  /// JavaScript dialogs are answered without any UI.
+  func webView(
+    _ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
+    initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping () -> Void
+  ) {
+    completionHandler()
+  }
+
+  func webView(
+    _ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
+    initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping (Bool) -> Void
+  ) {
+    completionHandler(false)
+  }
+
+  func webView(
+    _ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String,
+    defaultText: String?, initiatedByFrame frame: WKFrameInfo,
+    completionHandler: @escaping (String?) -> Void
+  ) {
+    completionHandler(nil)
+  }
+
+  /// No long-press menu or link preview, which could open a link elsewhere.
+  func webView(
+    _ webView: WKWebView, contextMenuConfigurationForElement elementInfo: WKContextMenuElementInfo,
+    completionHandler: @escaping (UIContextMenuConfiguration?) -> Void
+  ) {
+    completionHandler(nil)
   }
 
   /// The SDK's own policy cancels (a link, a redirect, a refused response) come back as a failed

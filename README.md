@@ -1972,7 +1972,7 @@ is not available for this tenant or app right now; not retryable, stop offering 
 `renderer_gone`: the system stopped the form's web content process; retryable until the form was opened.
 `reloaded`: the form's page reloaded after it opened; not retryable.
 `bridge_error`: the page speaks an unsupported bridge version, or a message could not be sent; not retryable.
-`surface_error`: the device could not create the form's view; not retryable.
+`surface_unavailable`: the device could not create the form's view; not retryable.
 The same codes as the Android and iOS SDKs. Decide whether to retry from the state's `retryable` field, never
 from the code: a code can be retryable in one case and not in another. Never show the code to the viewer.
 

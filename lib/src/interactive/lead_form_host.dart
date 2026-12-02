@@ -1,7 +1,7 @@
 import 'lead_form_controller.dart';
 
 /// Why the form asks the app to open a link.
-enum ExternalLinkPurpose {
+enum LeadFormLinkPurpose {
   /// The advertiser's privacy policy; available any time the form is visible.
   privacyPolicy('privacy_policy'),
 
@@ -11,7 +11,7 @@ enum ExternalLinkPurpose {
   /// The exact value of the bridge's `request_external_url` purpose.
   final String wireName;
 
-  const ExternalLinkPurpose(this.wireName);
+  const LeadFormLinkPurpose(this.wireName);
 }
 
 /// The app's side of a [LeadFormController]: what the form cannot do by itself.
@@ -21,7 +21,7 @@ abstract interface class LeadFormHost {
   /// URL: no token, no form value, no identifier.
   void onOpenExternalLink(
     LeadFormController controller,
-    ExternalLinkPurpose purpose,
+    LeadFormLinkPurpose purpose,
     Uri url,
   );
 

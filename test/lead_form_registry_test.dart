@@ -3,7 +3,10 @@ import 'dart:io';
 
 import 'package:admoai/admoai.dart';
 import 'package:admoai/src/interactive/bridge_protocol.dart';
+import 'package:admoai/src/interactive/lead_form_controller.dart'
+    show leadFormSurfaceId;
 import 'package:admoai/src/interactive/lead_form_registry.dart';
+import 'package:admoai/src/interactive/secure_form_surface.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -74,7 +77,7 @@ void main() {
       ({AdMoai sdk, List<FakeSurface> surfaces}) w) {
     final before = w.surfaces.length;
     final c = w.sdk.createLeadFormController(creative,
-        presentation: FormPresentation.fullScreen, host: FakeHost())!;
+        presentation: LeadFormPresentation.fullScreen, host: FakeHost())!;
     // The factory runs when the controller is built, so its surface is known.
     final page = FakePage(fixtures, w.surfaces[before])..controller = c;
     return (controller: c, page: page);
@@ -203,6 +206,71 @@ void main() {
     expect(extra.controller.state.value, isA<LeadFormActivating>());
   });
 
+  scenario('a prepare beyond the bound starts by itself when a place frees',
+      () async {
+    final w = world();
+    final forms = await hiddenForms(w);
+    final first = form(w);
+    final second = form(w);
+    await first.controller.prepare();
+    await second.controller.prepare();
+    expect(first.page.surface.created, isEmpty);
+
+    await forms.first.controller.dispose();
+
+    expect(first.controller.state.value, isA<LeadFormPreparing>());
+    expect(first.page.surface.created, hasLength(1));
+    expect(second.controller.state.value, isA<LeadFormIdle>());
+
+    await forms.last.controller.dispose();
+    expect(second.controller.state.value, isA<LeadFormPreparing>());
+  });
+
+  scenario('a retry of a form nobody opened waits for a place', () async {
+    final w = world();
+    final forms = await hiddenForms(w);
+    final waiting = form(w);
+    await waiting.controller.prepare();
+    expect(waiting.controller.state.value, isA<LeadFormIdle>());
+
+    // One hidden form loses its web content: its place goes to the waiting form.
+    final failing = forms.first;
+    failing.page.surface.emit(SurfaceEvent(
+        leadFormSurfaceId(failing.controller), SurfaceEventKind.renderGone));
+    await Future<void>.delayed(Duration.zero);
+    expect(waiting.controller.state.value, isA<LeadFormPreparing>());
+
+    await failing.controller.retry();
+    expect(failing.controller.state.value, isA<LeadFormIdle>());
+    expect(failing.page.surface.created, hasLength(1));
+
+    await forms.last.controller.dispose();
+    expect(failing.controller.state.value, isA<LeadFormPreparing>());
+    expect(failing.page.surface.created, hasLength(2));
+  });
+
+  test('a form whose preparation failed retryably frees its place', () async {
+    final w = world();
+    final forms = await hiddenForms(w);
+    final waiting = form(w);
+    await waiting.controller.prepare();
+    expect(waiting.controller.state.value, isA<LeadFormIdle>());
+
+    // Prepared hidden forms answer prepare_failed only to a step; use a fresh
+    // controller that fails its preparation instead.
+    await forms.first.controller.dispose();
+    expect(waiting.controller.state.value, isA<LeadFormPreparing>());
+    final third = form(w);
+    await third.controller.prepare();
+    expect(third.controller.state.value, isA<LeadFormIdle>());
+
+    waiting.page.say('bridge_ready');
+    waiting.page.say('prepare_failed');
+    expect(waiting.controller.state.value,
+        const LeadFormFailed('temporary_failure', true));
+    expect(third.controller.state.value, isA<LeadFormPreparing>());
+  });
+
   scenario('a form that becomes visible no longer counts toward the bound',
       () async {
     final w = world();
@@ -227,7 +295,7 @@ void main() {
       f.page.surface.failCreate = true;
       await f.controller.prepare();
       expect(f.controller.state.value,
-          const LeadFormFailed('surface_error', false));
+          const LeadFormFailed('surface_unavailable', false));
     }
     final extra = form(w);
 

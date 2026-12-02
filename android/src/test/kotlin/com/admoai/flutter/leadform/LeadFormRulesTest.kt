@@ -33,6 +33,23 @@ class LeadFormRulesTest {
         }
     }
 
+    @Test fun `the selection toolbar items that leave the app are share web search and text processing`() {
+        val s = android.webkit.WebSettings.MENU_ITEM_SHARE
+        val w = android.webkit.WebSettings.MENU_ITEM_WEB_SEARCH
+        val p = android.webkit.WebSettings.MENU_ITEM_PROCESS_TEXT
+        assertEquals(s or w or p, LeadFormRules.LEAVING_SELECTION_ITEMS)
+    }
+
+    @Test fun `a long press is consumed on links and images only`() {
+        val h = android.webkit.WebView.HitTestResult::class.java
+        for (name in listOf("SRC_ANCHOR_TYPE", "SRC_IMAGE_ANCHOR_TYPE", "IMAGE_TYPE", "ANCHOR_TYPE")) {
+            assertTrue(name, LeadFormRules.consumesLongPress(h.getField(name).getInt(null)))
+        }
+        for (name in listOf("UNKNOWN_TYPE", "EDIT_TEXT_TYPE", "PHONE_TYPE", "EMAIL_TYPE")) {
+            assertFalse(name, LeadFormRules.consumesLongPress(h.getField(name).getInt(null)))
+        }
+    }
+
     @Test fun `origins compare ignoring case and a trailing slash`() {
         assertTrue(LeadFormRules.sameOrigin("https://a.example.com/", "https://A.example.com"))
         assertFalse(LeadFormRules.sameOrigin("https://a.example.com", "https://b.example.com"))

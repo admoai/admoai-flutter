@@ -9,7 +9,8 @@ import 'package:admoai/src/interactive/bridge_protocol.dart'
     show BridgeContract;
 import 'package:admoai/src/interactive/lead_form_registry.dart';
 import 'package:admoai/src/interactive/secure_form_surface.dart';
-import 'package:flutter/foundation.dart' show SynchronousFuture;
+import 'package:flutter/foundation.dart'
+    show SynchronousFuture, ValueListenable, ValueNotifier;
 import 'package:flutter/services.dart';
 
 /// Fakes shared by the Lead Generation controller, prefill and registry tests:
@@ -54,6 +55,9 @@ class ScriptedProvider implements LeadFormValueProvider {
 /// Timers on manual time: nothing fires until [advance] reaches it.
 class FakeTimers {
   var _now = 0;
+
+  /// The fake time, for the controller's deadline accounting.
+  Duration get now => Duration(milliseconds: _now);
   final _timers = <_FakeTimer>[];
 
   Timer create(Duration d, void Function() cb) {
@@ -96,12 +100,12 @@ class _FakeTimer implements Timer {
 
 class FakeHost implements LeadFormHost {
   final closes = <LeadFormController>[];
-  final links = <(LeadFormController, ExternalLinkPurpose, Uri)>[];
+  final links = <(LeadFormController, LeadFormLinkPurpose, Uri)>[];
   bool throwOnClose = false;
 
   @override
   void onOpenExternalLink(
-      LeadFormController controller, ExternalLinkPurpose purpose, Uri url) {
+      LeadFormController controller, LeadFormLinkPurpose purpose, Uri url) {
     links.add((controller, purpose, url));
   }
 
@@ -126,6 +130,7 @@ class FakeSurface extends LeadFormSurface {
   final destroyed = <String>[];
   final _events = StreamController<SurfaceEvent>.broadcast(sync: true);
   bool failCreate = false;
+  String failCreateCode = 'create_failed';
   bool failPost = false;
   Future<void>? createGate;
 
@@ -136,7 +141,7 @@ class FakeSurface extends LeadFormSurface {
   Future<void> create(String id, Uri url) async {
     final gate = createGate;
     if (gate != null) await gate;
-    if (failCreate) throw PlatformException(code: 'create_failed');
+    if (failCreate) throw PlatformException(code: failCreateCode);
     created.add(FakeCreated(id, url));
   }
 
@@ -202,8 +207,10 @@ class FakeRig extends FakePage {
     LeadGenerationExperience descriptor,
     Map<String, Map<String, dynamic>> fixtures,
     DateTime now, {
-    FormPresentation presentation = FormPresentation.inline,
+    LeadFormPresentation presentation = LeadFormPresentation.inline,
     DateTime Function()? clock,
+    Duration? Function()? monotonic,
+    ValueListenable<bool>? foreground,
     LeadFormValueProvider? provider,
     void Function(String)? fireTracking,
     LeadFormRegistry? registry,
@@ -215,6 +222,9 @@ class FakeRig extends FakePage {
       host: host,
       surface: surface,
       clock: clock ?? () => now,
+      monotonic: monotonic,
+      foreground: foreground ?? ValueNotifier<bool>(true),
+      deadlineClock: () => timers.now,
       log: logs.add,
       valueProvider: provider ?? NoPrefill(),
       fireTracking: fireTracking ?? fired.add,

@@ -6,8 +6,14 @@ export 'src/models/audience_signals.dart' hide normalizeCarrier;
 export 'src/models/decision_request.dart';
 export 'src/models/decision_response.dart';
 export 'src/models/decision_request_builder.dart';
-export 'src/models/interactive_experience.dart' hide leadGenerationLaunch;
-export 'src/interactive/form_presentation.dart';
+export 'src/models/interactive_experience.dart'
+    hide
+        leadGenerationLaunch,
+        leadGenerationMonotonicNow,
+        stampLeadGenerationDeadline,
+        leadGenerationDeadline,
+        LeadGenerationDeadline;
+export 'src/interactive/lead_form_presentation.dart';
 export 'src/interactive/lead_form_controller.dart' show LeadFormController;
 export 'src/interactive/lead_form_host.dart';
 export 'src/interactive/lead_form_state.dart';

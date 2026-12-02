@@ -44,7 +44,7 @@ AdMoai.clearDeviceConfig  method() -> void
 AdMoai.clearSessionId  method() -> void
 AdMoai.clearUserConfig  method() -> void
 AdMoai.config  field: SDKConfig (read)
-AdMoai.createLeadFormController  method(Creative creative, {required FormPresentation presentation, required LeadFormHost host}) -> LeadFormController?
+AdMoai.createLeadFormController  method(Creative creative, {required LeadFormPresentation presentation, required LeadFormHost host}) -> LeadFormController?
 AdMoai.createRequestBuilder  method() -> DecisionRequestBuilder
 AdMoai.deviceConfig  field: DeviceConfig (read/write)
 AdMoai.disableInteractiveExperiences  method() -> void
@@ -64,6 +64,7 @@ AdMoai.fireVideoEvent  method(Tracking tracking, String key) -> void
 AdMoai.forTesting  static method({required SDKConfig config, AppConfig? appConfig, DeviceConfig? deviceConfig, UserConfig? userConfig, Client? httpClient}) -> AdMoai
 AdMoai.getHttpRequest  method(DecisionRequest request) -> HTTPRequest
 AdMoai.initialize  static method({required SDKConfig config, UserConfig? userConfig, Client? httpClient, String? sessionId}) -> Future<AdMoai>
+AdMoai.interactiveExperiencesEnabled  field: bool (read)
 AdMoai.leadFormSurfaceFactoryForTesting  field: LeadFormSurface Function()? (read/write)
 AdMoai.requestAds  method(DecisionRequest request) -> Future<APIResponse<List<Decision>>>
 AdMoai.resetAppConfig  method() -> Future<void>
@@ -336,16 +337,6 @@ DistanceBounds.new  constructor({required double north, required double south, r
 DistanceBounds.north  field: double (read)
 DistanceBounds.south  field: double (read)
 DistanceBounds.west  field: double (read)
-ExternalLinkPurpose  type : Enum
-ExternalLinkPurpose.privacyPolicy  static field: ExternalLinkPurpose (read)
-ExternalLinkPurpose.values  static field: List<ExternalLinkPurpose> (read)
-ExternalLinkPurpose.websiteCta  static field: ExternalLinkPurpose (read)
-ExternalLinkPurpose.wireName  field: String (read)
-FormPresentation  type : Enum
-FormPresentation.fullScreen  static field: FormPresentation (read)
-FormPresentation.inline  static field: FormPresentation (read)
-FormPresentation.values  static field: List<FormPresentation> (read)
-FormPresentation.wireName  field: String (read)
 Format  type : Enum
 Format.native  static field: Format (read)
 Format.value  field: String (read)
@@ -432,7 +423,7 @@ LeadFormController.formInstanceId  field: String (read)
 LeadFormController.handleBack  method() -> bool
 LeadFormController.open  method() -> Future<void>
 LeadFormController.prepare  method() -> Future<void>
-LeadFormController.presentation  field: FormPresentation (read)
+LeadFormController.presentation  field: LeadFormPresentation (read)
 LeadFormController.retry  method() -> Future<void>
 LeadFormController.setVisible  method(bool visible) -> void
 LeadFormController.state  field: ValueListenable<LeadFormState> (read)
@@ -447,14 +438,24 @@ LeadFormFailed.new  constructor(String errorCode, bool retryable)
 LeadFormFailed.retryable  field: bool (read)
 LeadFormHost  type
 LeadFormHost.new  constructor()
-LeadFormHost.onOpenExternalLink  method(LeadFormController controller, ExternalLinkPurpose purpose, Uri url) -> void
+LeadFormHost.onOpenExternalLink  method(LeadFormController controller, LeadFormLinkPurpose purpose, Uri url) -> void
 LeadFormHost.onRequestClose  method(LeadFormController controller) -> void
 LeadFormIdle  type : LeadFormState
 LeadFormIdle.new  constructor()
+LeadFormLinkPurpose  type : Enum
+LeadFormLinkPurpose.privacyPolicy  static field: LeadFormLinkPurpose (read)
+LeadFormLinkPurpose.values  static field: List<LeadFormLinkPurpose> (read)
+LeadFormLinkPurpose.websiteCta  static field: LeadFormLinkPurpose (read)
+LeadFormLinkPurpose.wireName  field: String (read)
 LeadFormPrepared  type : LeadFormState
 LeadFormPrepared.new  constructor()
 LeadFormPreparing  type : LeadFormState
 LeadFormPreparing.new  constructor()
+LeadFormPresentation  type : Enum
+LeadFormPresentation.fullScreen  static field: LeadFormPresentation (read)
+LeadFormPresentation.inline  static field: LeadFormPresentation (read)
+LeadFormPresentation.values  static field: List<LeadFormPresentation> (read)
+LeadFormPresentation.wireName  field: String (read)
 LeadFormReadyToShow  type : LeadFormState
 LeadFormReadyToShow.new  constructor()
 LeadFormState  type
@@ -472,7 +473,8 @@ LeadFormValueProvider.lookUpValues  method(Set<StandardAttributeKey> keys) -> Fu
 LeadFormValueProvider.new  constructor()
 LeadFormView  type : Diagnosticable, DiagnosticableTree, StatefulWidget, Widget
 LeadFormView.controller  field: LeadFormController (read)
-LeadFormView.new  constructor({Key? key, required LeadFormController controller})
+LeadFormView.gestureRecognizers  field: Set<Factory<OneSequenceGestureRecognizer>> (read)
+LeadFormView.new  constructor({Key? key, required LeadFormController controller, Set<Factory<OneSequenceGestureRecognizer>> gestureRecognizers})
 LeadFormVisible  type : LeadFormState
 LeadFormVisible.new  constructor()
 LeadGenerationExperience  type : InteractiveExperience

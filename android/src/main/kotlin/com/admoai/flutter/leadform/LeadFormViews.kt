@@ -82,6 +82,12 @@ internal class LeadFormChannel(
             result.error("bad_arguments", null, null)
             return
         }
+        // A launch address that is not https is refused before any web view
+        // exists: say so apart from a device that cannot create one.
+        if (LeadFormRules.originOf(url) == null) {
+            result.error("bad_address", null, null)
+            return
+        }
         try {
             val view = createView(appContext, url) { kind, text -> emit(id, kind, text) }
             views.put(id, view)
