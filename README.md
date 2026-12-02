@@ -1473,12 +1473,18 @@ class LeadAd extends StatefulWidget {
     required this.sdk,
     required this.creative,
     this.presentation = LeadFormPresentation.fullScreen,
+    this.inViewport = true,
     required this.onFinished,
   });
 
   final AdMoai sdk;
   final Creative creative;
   final LeadFormPresentation presentation;
+
+  /// Inline in a scrolling list: whether this card is in the viewport, from
+  /// your own visibility detector. A kept-alive card scrolled away is still
+  /// mounted; while this is false its form takes no Back and is not shown.
+  final bool inViewport;
 
   /// Called when this ad must leave the screen: the form closed, expired, failed
   /// for good, or the SDK closed it. Remove the ad or request a new one; never
@@ -1669,6 +1675,7 @@ class _LeadAdState extends State<LeadAd>
             child: LeadFormFrame(
               controller: controller,
               onClose: _finish,
+              inViewport: widget.inViewport,
               // In a scrolling list, a drag on the form scrolls the form.
               gestureRecognizers: {
                 Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new)
@@ -1705,10 +1712,12 @@ class LeadFormFrame extends StatefulWidget {
     super.key,
     required this.controller,
     required this.onClose,
+    this.inViewport = true,
     this.gestureRecognizers = const <Factory<OneSequenceGestureRecognizer>>{},
   });
   final LeadFormController controller;
   final VoidCallback onClose;
+  final bool inViewport;
   final Set<Factory<OneSequenceGestureRecognizer>> gestureRecognizers;
 
   @override
@@ -1728,7 +1737,9 @@ class _LeadFormFrameState extends State<LeadFormFrame> {
       // still the foreground; hidden and paused are not.
       _appResumed = state == AppLifecycleState.resumed ||
           state == AppLifecycleState.inactive;
-      _report();
+      // Directly: no frame comes once the app is hidden, and this never runs
+      // during a build.
+      _send();
     });
   }
 
@@ -1740,15 +1751,25 @@ class _LeadFormFrameState extends State<LeadFormFrame> {
     _report();
   }
 
-  /// Visible means: mounted, its route on top, the app in the foreground. The
-  /// form shows itself once it is ready, under your loading UI until then.
-  void _report() {
-    WidgetsBinding.instance
-      ..addPostFrameCallback((_) {
-        if (mounted) widget.controller.setVisible(_routeOnTop && _appResumed);
-      })
-      ..ensureVisualUpdate(); // a frame comes even in the background
+  // Your card scrolled into or out of the viewport.
+  @override
+  void didUpdateWidget(LeadFormFrame oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.inViewport != widget.inViewport) _report();
   }
+
+  /// Visible means: mounted, its route on top, in the viewport, the app in the
+  /// foreground. The one place that reports it. The form shows itself once it
+  /// is ready, under your loading UI until then.
+  void _send() {
+    if (mounted) {
+      widget.controller
+          .setVisible(_routeOnTop && widget.inViewport && _appResumed);
+    }
+  }
+
+  /// From a build: report after the frame, never during it.
+  void _report() => WidgetsBinding.instance.addPostFrameCallback((_) => _send());
 
   @override
   void dispose() {
@@ -2039,7 +2060,7 @@ from the code**, and never show the code to the viewer.
 | `navigation_blocked` | no | The page tried to leave the form, so the SDK ended it. Same on Android and iOS |
 | `reloaded` | no | Android only: the form's page reloaded after it activated, so what the viewer typed is gone. On iOS a reload is a refused navigation, `navigation_blocked` |
 | `bridge_error` | no | The page speaks a bridge version this SDK does not know, answered a step with a message the SDK refuses, or a message could not be sent |
-| `surface_unavailable` | no | The device could not create the form's web view |
+| `surface_unavailable` | no | The device could not create the form's web view (Lead Generation then stays off until the app restarts), or this creative's launch address was refused (that form only) |
 | `unauthorized`, `revoked` | no | The form's preparation was refused or withdrawn |
 
 An expired preparation is never a `LeadFormFailed`: it is `LeadFormExpired`. The codes are the same
@@ -2065,7 +2086,7 @@ Journey rules (see [Journey Ads](#journey-ads)):
 - **Rotation and rebuilds.** The controller owns the native view, and `LeadFormView` only attaches it. A rebuild or a rotation never reloads the form or loses what the viewer typed. Keep the controller in a `State` (or your own model) that outlives the rebuild.
 - **Process death.** A form does not survive it. Request a new ad when your app comes back.
 - **Inside a scrolling list.** Pass `gestureRecognizers: {Factory<OneSequenceGestureRecognizer>(EagerGestureRecognizer.new)}` to `LeadFormView` (as the inline quick start does), or a drag on the form scrolls the list instead of the form and the lower fields stay out of reach.
-- **Lazy lists.** A list disposes a card that scrolls away, and with it an opened inline form and what the viewer typed. Keep the opened card alive (the quick start uses `AutomaticKeepAliveClientMixin`), or keep the controller above the list. Fire the impression once per served ad, not once per build. A kept-alive card scrolled out of view is still mounted: call `setVisible(false)` while it is out of view (for example from a visibility detector) and `setVisible(true)` when it returns, so the form is not counted as seen and Back stays yours.
+- **Lazy lists.** A list disposes a card that scrolls away, and with it an opened inline form and what the viewer typed. Keep the opened card alive (the quick start uses `AutomaticKeepAliveClientMixin`), or keep the controller above the list. Fire the impression once per served ad, not once per build. A kept-alive card scrolled out of view is still mounted: pass `inViewport: false` to `LeadAd` while it is out of view (from your visibility detector) and `true` when it returns. `LeadFormFrame` folds it into its one `setVisible` report, so the form is not counted as seen and Back stays yours.
 - **Keyboard and insets.** These are yours:
   - full screen: put the view in a `Scaffold` (it resizes for the keyboard) and a `SafeArea`;
   - inline: give it a fixed height and keep the card above the keyboard.
