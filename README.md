@@ -1875,6 +1875,7 @@ There are no Custom keys: the advertiser's own questions are always typed by the
 
 When and what to send:
 
+- **Without the opt-in, this app is never served a Lead Generation ad**; the placement's other ads serve as usual. **The key list never decides whether an ad is served**: it only decides which fields arrive prefilled, and an empty list is valid.
 - **Every decision request** carries the keys, read from `availableKeys` each time a request is built. Answer from memory, so the keys follow the user who is signed in now.
 - **A key is a promise.** It means "if the viewer opens a form that asks for this, I can supply a value at that moment". Declare only keys you can fill for the current user.
 - **Only key names leave the app with the request, never values.** Values go to the form, and only after the viewer tapped (step 5).
@@ -2119,6 +2120,7 @@ Journey rules (see [Journey Ads](#journey-ads)):
 
 Do:
 - Opt in with `enableInteractiveExperiences` and send `apiVersion: '2025-11-01'`.
+- Know that without the opt-in no Lead Generation ad is served, and that the key list only decides prefill, never serving: an empty list is valid.
 - Declare only Standard keys you can fill now.
 - Create one controller per served creative, and call `prepare()` when the ad is shown.
 - On tap: `open()`, read the state, then `fireClick` only if the state will open.
