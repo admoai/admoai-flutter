@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:logging/logging.dart';
 
+import 'decision_timing.dart';
 import 'models/decision_request.dart';
 import 'models/interactive_experience.dart';
 import 'models/decision_response.dart';
@@ -28,6 +29,11 @@ class AdMoaiClient {
     final uri = Uri.parse('$baseUrl${request.path}');
 
     try {
+      // The network time of this answer: from handing the built request to the
+      // transport until the complete body is in memory (`post` returns only
+      // then), before anything reads it. Kept only when the body decodes
+      // below; an error, a timeout or an undecodable body measures nothing.
+      final clock = Stopwatch()..start();
       final response = await _client
           .post(
             uri,
@@ -35,6 +41,7 @@ class AdMoaiClient {
             body: request.body,
           )
           .timeout(requestTimeout);
+      clock.stop();
 
       _warnIfDeprecated(response);
 
@@ -67,11 +74,17 @@ class AdMoaiClient {
                 _messageList(jsonBody['warnings'], AdMoaiWarning.tryFromJson),
           );
 
-          return APIResponse<T>(
+          // Reaching here means a success status and a body that decoded. The
+          // pair travels beside the answer's objects, never inside them.
+          final timing = measuredDecisionTiming(clock.elapsed);
+          stampDecisionTiming(decisions, timing);
+          final result = APIResponse<T>(
             response: response,
             body: responseBody,
             rawBody: rawBody,
           );
+          stampDecisionTimingOnResponse(result, timing);
+          return result;
         }
 
         throw UnimplementedError('Unsupported type: $T');

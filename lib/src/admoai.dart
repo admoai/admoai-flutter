@@ -7,6 +7,7 @@ import 'package:http/io_client.dart' as http_io;
 
 import 'configs.dart';
 import 'api_client.dart';
+import 'decision_timing.dart';
 import 'models/audience_signals.dart';
 import 'models/decision_request.dart';
 import 'models/decision_response.dart';
@@ -65,6 +66,11 @@ class AdMoai {
   /// Carousel slide view URLs already fired — see [trackSlideView]. Its own
   /// instance so slide capacity never competes with pins'.
   final ViewBeaconLedger _slideViews = ViewBeaconLedger();
+
+  /// The recent answers' first-party URLs, so a URL fired through
+  /// [fireTracking] can carry its answer's timing pair (bounded, expiring, in
+  /// memory only).
+  final DecisionTimingRegistry _decisionTimings = DecisionTimingRegistry();
 
   /// The native signals read in flight, shared by every request that arrives
   /// while it runs, so concurrent or timed-out requests never start more reads.
@@ -333,6 +339,13 @@ class AdMoai {
     final response = await _client.requestDecision(toSend,
         interactiveExperience: _interactiveExperienceCapability());
     _stampLeadGenerationDeadlines(response);
+    // Only an answer that was measured (a success that decoded) is remembered.
+    final timing = decisionTimingOf(response);
+    if (timing != null) {
+      _decisionTimings.remember(
+          firstPartyTrackingUrls(response.body.data ?? const <Decision>[]),
+          timing);
+    }
     return response;
   }
 
@@ -609,7 +622,16 @@ class AdMoai {
         uri.host.isNotEmpty;
   }
 
-  void fireTracking(String url) {
+  /// Fires [url] as given, except when it is exactly one first-party URL of one
+  /// recent answer this SDK instance still remembers: then the SDK adds that
+  /// answer's timing values to it.
+  void fireTracking(String url) =>
+      _dispatch(url, _decisionTimings.timingFor(url));
+
+  /// Fires a first-party beacon of an answer whose pair is [timing] (null: fired
+  /// as given). The values are appended after the URL is validated; the URL is
+  /// never logged, with or without them.
+  void _dispatch(String url, DecisionTiming? timing) {
     // Require an absolute http(s) URL with a host. `hasScheme` alone would admit
     // `mailto:`, `file:`, `ftp://…` and scheme-only strings, which cannot be a
     // beacon the engine minted. PII-safe: the URL carries an opaque `?e=` token,
@@ -620,7 +642,7 @@ class AdMoai {
       );
       return;
     }
-    final uri = Uri.parse(url);
+    final uri = _withTiming(url, timing);
     unawaited(() async {
       try {
         await _sendBeacon(uri);
@@ -636,6 +658,16 @@ class AdMoai {
         );
       }
     }());
+  }
+
+  /// [url] with [timing] appended; a URL the platform cannot parse once the
+  /// values are added is fired as given.
+  static Uri _withTiming(String url, DecisionTiming? timing) {
+    if (timing != null) {
+      final appended = Uri.tryParse(timing.appendedTo(url));
+      if (appended != null) return appended;
+    }
+    return Uri.parse(url);
   }
 
   /// Fires a Lead Generation form event's tracking URL (form open, form start,
@@ -702,7 +734,7 @@ class AdMoai {
   void fireImpression(Tracking tracking, {String key = 'default'}) {
     final url = tracking.getImpressionUrl(key: key);
     if (url == null) return;
-    fireTracking(url);
+    _dispatch(url, decisionTimingOf(tracking));
     // Fan out only when the canonical beacon actually fired — a rejected
     // canonical URL must not leave third-party counts above ours.
     if (!_isAbsoluteHttpUrl(url)) return;
@@ -716,7 +748,7 @@ class AdMoai {
   void fireClick(Tracking tracking, {String key = 'default'}) {
     final url = tracking.getClickUrl(key: key);
     if (url == null) return;
-    fireTracking(url);
+    _dispatch(url, decisionTimingOf(tracking));
     if (!_isAbsoluteHttpUrl(url)) return;
     _fireThirdPartyTrackers(tracking, ThirdPartyClickEvent(key));
   }
@@ -741,7 +773,9 @@ class AdMoai {
   /// the next render. Taps and clicks are never de-duplicated.
   void trackPointView(MatchedPoint point) {
     for (final item in point.tracking?.views ?? const <TrackingItem>[]) {
-      if (_pinViews.claim(item.url)) fireTracking(item.url);
+      if (_pinViews.claim(item.url)) {
+        _dispatch(item.url, decisionTimingOf(point.tracking));
+      }
     }
   }
 
@@ -751,7 +785,8 @@ class AdMoai {
   /// nothing else. Only when they go on to activate the destination does [trackPointClick]
   /// apply — calling that one for a card opening charges the advertiser for someone who only
   /// looked.
-  void trackPointTap(MatchedPoint point) => _fireAll(point.tracking?.taps);
+  void trackPointTap(MatchedPoint point) =>
+      _fireAll(point.tracking?.taps, decisionTimingOf(point.tracking));
 
   /// Reports that the user **activated the pin's destination** (`click`). Billable at the
   /// campaign's CPC, attributed to this location.
@@ -761,7 +796,8 @@ class AdMoai {
   /// already resolved which URL this pin should open.
   ///
   /// Third-party trackers do not fan out per point, so this fires the point's beacons only.
-  void trackPointClick(MatchedPoint point) => _fireAll(point.tracking?.clicks);
+  void trackPointClick(MatchedPoint point) =>
+      _fireAll(point.tracking?.clicks, decisionTimingOf(point.tracking));
 
   /// Reports that several pins became visible at once (`pin_view` each) — the bulk form of
   /// [trackPointView], for the usual case of a map drawing a screenful.
@@ -799,7 +835,9 @@ class AdMoai {
   void trackSlideView(Slide slide) {
     for (final item in slide.tracking?.views ?? const <TrackingItem>[]) {
       if (item.key != _slideViewKey) continue;
-      if (_slideViews.claim(item.url)) fireTracking(item.url);
+      if (_slideViews.claim(item.url)) {
+        _dispatch(item.url, decisionTimingOf(slide.tracking));
+      }
     }
   }
 
@@ -826,8 +864,9 @@ class AdMoai {
     final defaults = (slide.tracking?.clicks ?? const <TrackingItem>[])
         .where((c) => c.key == _slideClickKey);
     if (defaults.isEmpty) return;
+    final timing = decisionTimingOf(slide.tracking);
     for (final item in defaults) {
-      fireTracking(item.url);
+      _dispatch(item.url, timing);
     }
     // One fan-out per click, whatever number of `default` beacons the slide carries, and
     // only when one was actually valid (same rule as [fireClick]).
@@ -850,10 +889,10 @@ class AdMoai {
   void fireAssetTap(Tracking tracking) =>
       fireCustomEvent(tracking, 'asset_tap');
 
-  void _fireAll(List<TrackingItem>? items) {
+  void _fireAll(List<TrackingItem>? items, DecisionTiming? timing) {
     if (items == null) return;
     for (final item in items) {
-      fireTracking(item.url);
+      _dispatch(item.url, timing);
     }
   }
 
@@ -868,7 +907,7 @@ class AdMoai {
   /// `fireCustomEvent`.
   void fireCustomEvent(Tracking tracking, String key) {
     final url = tracking.getCustomUrl(key: key);
-    if (url != null) fireTracking(url);
+    if (url != null) _dispatch(url, decisionTimingOf(tracking));
   }
 
   /// Deprecated alias for [fireCustomEvent], kept so existing integrations keep
@@ -881,7 +920,7 @@ class AdMoai {
 
   void fireVideoEvent(Tracking tracking, String key) {
     final url = tracking.getVideoEventUrl(key: key);
-    if (url != null) fireTracking(url);
+    if (url != null) _dispatch(url, decisionTimingOf(tracking));
   }
 
   /// Fires the server-provided Journey completion URL for [key]. Only relevant
@@ -902,7 +941,7 @@ class AdMoai {
           'Firing Journey completion without apiVersion; it may not record.',
         );
       }
-      fireTracking(url);
+      _dispatch(url, decisionTimingOf(tracking));
     } else if (tracking.completions?.isNotEmpty ?? false) {
       // Completion URLs exist but none matches `key` — a likely publisher
       // mistake. Completion is billing-critical, so surface it rather than
@@ -914,6 +953,7 @@ class AdMoai {
   }
 
   void dispose() {
+    _decisionTimings.clear();
     _leadForms.disposeAll();
     _httpClient.close();
     // Closes the dispatcher's own client; a shared test-injected client is

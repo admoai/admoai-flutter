@@ -152,10 +152,14 @@ is published. To change a scenario, change it in adhub and publish; to take a ne
 `.github/scripts/scenarios.sh adopt test/e2e/scenarios.json <version|latest>`, then run this suite against an
 engine. The tests read the vendored file and never touch the network.
 
-The runner executes manifest `schemaVersion` 6 and 7 and refuses any other. Version 7 adds
+The runner executes manifest `schemaVersion` 6 to 9 and refuses any other. Version 7 adds
 `request.interactiveExperience` (`supported`, `availableAttributeKeys`), which the runner sends
 through the SDK's own opt-in (`enableInteractiveExperiences`), never as raw JSON; an unknown key
 name fails the scenario. `test/manifest_interactive_experience_test.dart` proves it offline.
+Version 9 adds `latencyPair` (scenario LT1): the runner makes the request `responses` times, fires
+the listed beacons through the SDK's own helpers and checks the decision latency pair on every
+beacon with the pure checks in `test/support/latency_pair.dart` (`test/latency_pair_test.dart`,
+offline). Beacon comparisons elsewhere ignore the timing values.
 
 §K runs early on purpose: it is the only platform-authored fixture and cannot be
 recreated from code.

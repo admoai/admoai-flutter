@@ -1,6 +1,6 @@
 {
-  "schemaVersion": 8,
-  "description": "Shared cross-SDK E2E scenario manifest. ONE definition, executed by a thin interpreter in each SDK, so the three suites cannot drift. Declarative only: given a request, expect an outcome. Sponsored Pin tracking scenarios add `pinTracking`: the point-tracking calls an app makes on the served pins, as data, and the beacons that must reach the engine. Procedural scenarios (log capture, concurrency, retry, TTL waits) stay hand-written per SDK. Mirrored byte-identically into all three repos; a checksum test fails the build if the copies diverge. Every expected value here was verified against a live local decision-engine before being written. `fixtureScenarios` (schemaVersion 2) run offline: each decodes one golden decision-wire file (ui/platform/lib/ad-formats/golden-wire in adhub, shipped in this package under fixtures/golden-wire/) after optional `edits`, and asserts what the publisher's app reads from the decoded creative. `contentKeys` is the exact set of plain content keys (slides and matched points are asserted through their own fields); a key in `contentKeysAbsent` must decode as absent (null), never as an empty string or a placeholder; a null in `metadata` means absent. A runner that does not execute fixtureScenarios must refuse schemaVersion 2. A fixture scenario may add `slideTracking` (package 1.3.0, schemaVersion 3; a runner that does not execute it must refuse schemaVersion 3): `steps` the app takes on the decoded creative (`slideView`/`slideClick` with a 1-based slide index, `newResponse`, `fireClick` with a key or null for no key, `custom` with a key) and the beacons that must be dispatched: `beacons` is the exact ordered list of first-party beacons, each named by the tracker it must be (`slide`+`view`/`click`, or creative `click`/`custom`, with `response`), and `thirdPartyBeacons` the exact multiset of third-party tracker ids dispatched (their order is not asserted). An edit `at` `tracking` targets the creative's tracking object. From schemaVersion 6 (package 2.0.0) a live request may carry `device` (`carrier`, `category`: the app's manual device configuration, an empty object allowed) and a `custom` value may be an array of strings (publisher_segments); a runner that does not send them must refuse schemaVersion 6. From schemaVersion 7 (package 4.0.0) a live request may carry `interactiveExperience` (`supported`, `availableAttributeKeys`: the app's Lead Generation opt-in and the names, never the values, of the prefill values it holds), sent through the SDK's own opt-in; a runner that does not send it must refuse schemaVersion 7. From schemaVersion 8 (package 4.1.0) a live creative expectation may carry `interactiveExperience` (`type`, `prefillAttributeKeys`: the descriptor the served creative carries, decoded through the SDK's public API, or `false` for none); a runner that does not assert it must refuse schemaVersion 8.",
+  "schemaVersion": 9,
+  "description": "Shared cross-SDK E2E scenario manifest. ONE definition, executed by a thin interpreter in each SDK, so the three suites cannot drift. Declarative only: given a request, expect an outcome. Sponsored Pin tracking scenarios add `pinTracking`: the point-tracking calls an app makes on the served pins, as data, and the beacons that must reach the engine. Procedural scenarios (log capture, concurrency, retry, TTL waits) stay hand-written per SDK. Mirrored byte-identically into all three repos; a checksum test fails the build if the copies diverge. Every expected value here was verified against a live local decision-engine before being written. `fixtureScenarios` (schemaVersion 2) run offline: each decodes one golden decision-wire file (ui/platform/lib/ad-formats/golden-wire in adhub, shipped in this package under fixtures/golden-wire/) after optional `edits`, and asserts what the publisher's app reads from the decoded creative. `contentKeys` is the exact set of plain content keys (slides and matched points are asserted through their own fields); a key in `contentKeysAbsent` must decode as absent (null), never as an empty string or a placeholder; a null in `metadata` means absent. A runner that does not execute fixtureScenarios must refuse schemaVersion 2. A fixture scenario may add `slideTracking` (package 1.3.0, schemaVersion 3; a runner that does not execute it must refuse schemaVersion 3): `steps` the app takes on the decoded creative (`slideView`/`slideClick` with a 1-based slide index, `newResponse`, `fireClick` with a key or null for no key, `custom` with a key) and the beacons that must be dispatched: `beacons` is the exact ordered list of first-party beacons, each named by the tracker it must be (`slide`+`view`/`click`, or creative `click`/`custom`, with `response`), and `thirdPartyBeacons` the exact multiset of third-party tracker ids dispatched (their order is not asserted). An edit `at` `tracking` targets the creative's tracking object. From schemaVersion 6 (package 2.0.0) a live request may carry `device` (`carrier`, `category`: the app's manual device configuration, an empty object allowed) and a `custom` value may be an array of strings (publisher_segments); a runner that does not send them must refuse schemaVersion 6. From schemaVersion 7 (package 4.0.0) a live request may carry `interactiveExperience` (`supported`, `availableAttributeKeys`: the app's Lead Generation opt-in and the names, never the values, of the prefill values it holds), sent through the SDK's own opt-in; a runner that does not send it must refuse schemaVersion 7. From schemaVersion 8 (package 4.1.0) a live creative expectation may carry `interactiveExperience` (`type`, `prefillAttributeKeys`: the descriptor the served creative carries, decoded through the SDK's public API, or `false` for none); a runner that does not assert it must refuse schemaVersion 8. From schemaVersion 9 (package 4.3.0) a live scenario may carry `latencyPair` (mission ad-request-latency): `responses`, how many times the app makes the scenario's request, one after the other, through the SDK's public API; `fire`, the first-party beacons the app fires for each response through the SDK's own helpers (closed list: impression, click, custom); and `expect`: `everyBeaconCarriesPair` (every fired first-party beacon URL ends with `sdk_decision_latency_ms`, a decimal integer >= 0, and `sdk_decision_request_id`, a lowercase hyphenated UUID v4, appended after the served URL's own query, each exactly once, and removing those two keys gives back the served URL byte for byte, token `e` included), `samePairWithinResponse`, `distinctIdAcrossResponses` and `engineAcceptsEveryBeacon`. A scenario carrying it expects `outcome` served and has no third-party tracker. Every live scenario that records beacons (pinTracking, live slideTracking, latencyPair) compares beacon URLs with those two keys removed, never the exact URL. A runner that does not execute latencyPair must refuse schemaVersion 9.",
   "scenarios": [
     {
       "id": "L1",
@@ -115,6 +115,38 @@
       }
     },
     {
+      "id": "LT1",
+      "title": "every first-party beacon of an answer carries the same latency pair, and the next answer a new ID",
+      "request": {
+        "apiVersion": "2025-11-01",
+        "placements": [
+          {
+            "key": "home"
+          }
+        ]
+      },
+      "expect": {
+        "outcome": "served",
+        "creative": {
+          "impressions": "required",
+          "clicksAtLeast": 1
+        }
+      },
+      "latencyPair": {
+        "responses": 2,
+        "fire": [
+          "impression",
+          "click"
+        ],
+        "expect": {
+          "everyBeaconCarriesPair": true,
+          "samePairWithinResponse": true,
+          "distinctIdAcrossResponses": true,
+          "engineAcceptsEveryBeacon": true
+        }
+      }
+    },
+    {
       "id": "M1",
       "title": "count=2 returns at most two creatives, and they are distinct",
       "request": {
@@ -210,7 +242,7 @@
     },
     {
       "id": "M7",
-      "title": "omitting format still serves \u2014 the engine chooses",
+      "title": "omitting format still serves — the engine chooses",
       "request": {
         "placements": [
           {
@@ -393,7 +425,7 @@
     {
       "id": "V4",
       "title": "the SDK deduplicates a repeated custom key, so the engine never sees the duplicate that would fail the whole request",
-      "comment": "Sent raw over HTTP this same payload returns 422 code 10031, and the engine aborts validation for the ENTIRE request \u2014 every placement, not just the offending target. All three SDKs dedupe by key (last write wins), so a publisher cannot reach that state through the public API. This scenario is the live proof of that guard: it must SERVE, and both placements must come back.",
+      "comment": "Sent raw over HTTP this same payload returns 422 code 10031, and the engine aborts validation for the ENTIRE request — every placement, not just the offending target. All three SDKs dedupe by key (last write wins), so a publisher cannot reach that state through the public API. This scenario is the live proof of that guard: it must SERVE, and both placements must come back.",
       "request": {
         "placements": [
           {
@@ -537,7 +569,7 @@
     },
     {
       "id": "SP2",
-      "title": "a bounds search returns them too \u2014 the other shape a map can ask with",
+      "title": "a bounds search returns them too — the other shape a map can ask with",
       "request": {
         "apiVersion": "2025-11-01",
         "placements": [
@@ -674,7 +706,7 @@
     },
     {
       "id": "SP8",
-      "title": "on the older API version the ad still serves, silently carrying no pins \u2014 the failure an integrator must recognise",
+      "title": "on the older API version the ad still serves, silently carrying no pins — the failure an integrator must recognise",
       "request": {
         "apiVersion": "none",
         "placements": [

@@ -130,13 +130,14 @@ void main() {
     expect(_json(body).containsKey('interactiveExperience'), isFalse);
   });
 
-  test('schemaVersion 8 is accepted and 9 refused', () {
+  test('schemaVersion 9 is accepted and 10 refused', () {
+    expect(() => requireSupportedSchemaVersion(9), returnsNormally);
     expect(() => requireSupportedSchemaVersion(8), returnsNormally);
     expect(() => requireSupportedSchemaVersion(7), returnsNormally);
     expect(() => requireSupportedSchemaVersion(6), returnsNormally);
-    expect(() => requireSupportedSchemaVersion(9), throwsStateError);
+    expect(() => requireSupportedSchemaVersion(10), throwsStateError);
     try {
-      requireSupportedSchemaVersion(9);
+      requireSupportedSchemaVersion(10);
     } on StateError catch (e) {
       expect(e.message, contains('expect.creative.interactiveExperience'));
     }
