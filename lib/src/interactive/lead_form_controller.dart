@@ -735,6 +735,10 @@ class LeadFormController {
       // preparation over.
       if (_state.value is LeadFormActivating) _pendingOpen = true;
       _activateSent = false;
+      // The page reloaded by itself, so when that load started is unknown:
+      // never report a duration from an earlier load.
+      _formLoadStart = null;
+      _formLoadMs = null;
       _set(const LeadFormPreparing());
     }
     final sent = _send('initialize', {

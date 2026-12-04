@@ -125,7 +125,7 @@ Future<void> _runSlideTracking(String id, _Json wire, _Json block) async {
   final received = <String>[];
   final client = DispatchRecordingClient(
     MockClient((request) async {
-      received.add(withoutTimingValues(request.url.toString()));
+      received.add(request.url.toString());
       return http.Response('', 200);
     }),
   );
@@ -186,25 +186,25 @@ Future<void> _runSlideTracking(String id, _Json wire, _Json block) async {
     thirdParty.add(tracker.url);
   }
 
+  // Third-party URLs are compared RAW: only the first-party list is stripped
+  // of the SDK's timing values.
+  List<String> firstPartyOf(Iterable<String> urls) => urls
+      .where((u) => !thirdPartyUrls.contains(u))
+      .map(withoutTimingValues)
+      .toList();
+
   expect(
-    client.dispatched
-        .map(withoutTimingValues)
-        .where((u) => !thirdPartyUrls.contains(u))
-        .toList(),
+    firstPartyOf(client.dispatched),
     equals(firstParty),
     reason: '$id: first-party beacons, in dispatch order',
   );
   expect(
-    received.where((u) => !thirdPartyUrls.contains(u)).toList()..sort(),
+    firstPartyOf(received)..sort(),
     equals([...firstParty]..sort()),
     reason: '$id: first-party beacons sent',
   );
   expect(
-    client.dispatched
-        .map(withoutTimingValues)
-        .where(thirdPartyUrls.contains)
-        .toList()
-      ..sort(),
+    client.dispatched.where(thirdPartyUrls.contains).toList()..sort(),
     equals([...thirdParty]..sort()),
     reason: '$id: third-party beacons',
   );

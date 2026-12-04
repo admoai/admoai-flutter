@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../decision_timing.dart' show copyDecisionTiming;
 import 'decision_request.dart' show JourneyOpt;
 import 'interactive_experience.dart';
 
@@ -719,11 +720,14 @@ class MatchedPointTracking {
   static MatchedPointTracking? tryFromJson(dynamic json) {
     final map = _asMap(json);
     if (map == null) return null;
-    return MatchedPointTracking(
+    final tracking = MatchedPointTracking(
       views: _list(map['views']),
       taps: _list(map['taps']),
       clicks: _list(map['clicks']),
     );
+    // The SDK's internal pair for the answer, if it stamped this map.
+    copyDecisionTiming(map, tracking);
+    return tracking;
   }
 }
 
@@ -805,33 +809,20 @@ class MatchedPoint {
 ///
 /// **Rendering these is your job.** The SDK draws no map and knows nothing about clustering,
 /// sheets or scroll position, which is exactly why it never fires a point event on your behalf.
-///
-/// The points are read once per creative and the same [MatchedPoint] objects are returned on every
-/// call (in a new list each time), so the SDK's internal bookkeeping about an answer stays
-/// attached to the points the app holds.
 extension CreativeMatchedPoints on Creative {
   List<MatchedPoint> get matchedPoints {
     for (final content in contents) {
       if (content.key != matchedPointsContentKey) continue;
       final raw = content.value;
       if (raw is! List) return const <MatchedPoint>[];
-      final cached = _readPoints[this];
-      if (cached != null && identical(cached.raw, raw)) {
-        return List<MatchedPoint>.of(cached.points);
-      }
-      final points =
-          raw.map(MatchedPoint.tryFromJson).whereType<MatchedPoint>().toList();
-      _readPoints[this] = (raw: raw, points: points);
-      return List<MatchedPoint>.of(points);
+      return raw
+          .map(MatchedPoint.tryFromJson)
+          .whereType<MatchedPoint>()
+          .toList();
     }
     return const <MatchedPoint>[];
   }
 }
-
-/// The points last read from a creative, with the raw list they were read from, so a changed
-/// `contents` is read again.
-final Expando<({List<dynamic> raw, List<MatchedPoint> points})> _readPoints =
-    Expando<({List<dynamic> raw, List<MatchedPoint> points})>('matchedPoints');
 
 class TrackingItem {
   final String key;

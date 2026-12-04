@@ -55,7 +55,10 @@ final class DecisionTiming {
     final String separator;
     if (queryStart < 0) {
       separator = '?';
-    } else if (beforeFragment.endsWith('?') || beforeFragment.endsWith('&')) {
+    } else if (queryStart == beforeFragment.length - 1 ||
+        beforeFragment.endsWith('&')) {
+      // An empty query (the first `?` is the last character) or a trailing
+      // `&`. A later `?` inside the query is just a character of it.
       separator = '';
     } else {
       separator = '&';
@@ -129,19 +132,59 @@ DecisionTiming? decisionTimingOf(Object? carrier) =>
 
 /// Stamps [timing] on every first-party tracking carrier of [decisions]: the
 /// creatives' tracking, their matched points', slides' and lead form's.
+///
+/// Total: stamping is bookkeeping, so a part that cannot be walked (a malformed
+/// matched point, say) is skipped and never turns a good answer into an error.
 void stampDecisionTiming(List<Decision> decisions, DecisionTiming timing) {
-  for (final creative in _creativesOf(decisions)) {
-    _timings[creative.tracking] = timing;
-    for (final point in creative.matchedPoints) {
-      final tracking = point.tracking;
-      if (tracking != null) _timings[tracking] = timing;
+  for (final creative in _safely(() => _creativesOf(decisions).toList()) ??
+      const <Creative>[]) {
+    _safely(() => _timings[creative.tracking] = timing);
+    _safely(() => _stampMatchedPointMaps(creative, timing));
+    _safely(() {
+      for (final slide in creative.slides) {
+        final tracking = slide.tracking;
+        if (tracking != null) _timings[tracking] = timing;
+      }
+    });
+    _safely(() {
+      final experience = creative.interactiveExperience;
+      if (experience is LeadGenerationExperience) _timings[experience] = timing;
+    });
+  }
+}
+
+/// Puts [timing] on the raw `tracking` map of every matched point in the
+/// creative's `contents`, one point at a time. `matchedPoints` parses those
+/// maps afresh on each read, and each parsed tracking copies the pair from its
+/// map ([copyDecisionTiming]), so no parsed object is cached anywhere.
+void _stampMatchedPointMaps(Creative creative, DecisionTiming timing) {
+  for (final content in creative.contents) {
+    if (content.key != matchedPointsContentKey) continue;
+    final raw = content.value;
+    if (raw is! List) return;
+    for (final point in raw) {
+      _safely(() {
+        if (point is Map && point['tracking'] is Map) {
+          _timings[point['tracking'] as Object] = timing;
+        }
+      });
     }
-    for (final slide in creative.slides) {
-      final tracking = slide.tracking;
-      if (tracking != null) _timings[tracking] = timing;
-    }
-    final experience = creative.interactiveExperience;
-    if (experience is LeadGenerationExperience) _timings[experience] = timing;
+    return;
+  }
+}
+
+/// Copies the pair stamped on [from] (a raw JSON map) onto [to], when there is
+/// one. Called where a tracking object is parsed from its map.
+void copyDecisionTiming(Object from, Object to) {
+  final timing = _timings[from];
+  if (timing != null) _timings[to] = timing;
+}
+
+T? _safely<T>(T Function() body) {
+  try {
+    return body();
+  } catch (_) {
+    return null;
   }
 }
 
@@ -169,15 +212,19 @@ List<String> firstPartyTrackingUrls(List<Decision> decisions) {
     ]) {
       add(list);
     }
-    for (final point in creative.matchedPoints) {
-      add(point.tracking?.views);
-      add(point.tracking?.taps);
-      add(point.tracking?.clicks);
-    }
-    for (final slide in creative.slides) {
-      add(slide.tracking?.views);
-      add(slide.tracking?.clicks);
-    }
+    _safely(() {
+      for (final point in creative.matchedPoints) {
+        add(point.tracking?.views);
+        add(point.tracking?.taps);
+        add(point.tracking?.clicks);
+      }
+    });
+    _safely(() {
+      for (final slide in creative.slides) {
+        add(slide.tracking?.views);
+        add(slide.tracking?.clicks);
+      }
+    });
   }
   return urls;
 }
@@ -198,28 +245,36 @@ class DecisionTimingRegistry {
   static const defaultCapacity = 1000;
   static const defaultMaxAgeMicros = 30 * 60 * 1000000;
 
+  /// Distinct associations kept per URL: two are enough to say "more than one".
+  static const _perUrl = 2;
+
   final int capacity;
   final int maxAgeMicros;
-  final int Function() _nowMicros;
 
-  /// Insertion order, oldest first. A null timing marks an ambiguous URL.
-  final LinkedHashMap<String, ({DecisionTiming? timing, int atMicros})>
+  /// Null when the clock chosen at creation can no longer be read.
+  final int? Function() _nowMicros;
+
+  /// Insertion order, oldest URL first. Each URL keeps its newest distinct
+  /// pairs, each with the time it was last remembered, so each answer's
+  /// association expires on its own.
+  final LinkedHashMap<String, List<({DecisionTiming timing, int atMicros})>>
       _entries = LinkedHashMap();
 
+  /// [nowMicros] replaces the clock entirely. Otherwise the clock is chosen
+  /// here, once: [bootClock] (the device's sleep-counting clock) if it answers
+  /// now, else a [Stopwatch] started now. The two are never mixed: if the chosen
+  /// boot clock later fails, the registry remembers nothing new and finds
+  /// nothing.
   DecisionTimingRegistry({
     int capacity = defaultCapacity,
     this.maxAgeMicros = defaultMaxAgeMicros,
-    int Function()? nowMicros,
+    int? Function()? nowMicros,
+    Duration? Function()? bootClock,
   })  : capacity = capacity < 1 ? 1 : capacity,
-        _nowMicros = nowMicros ?? _defaultClock();
+        _nowMicros = nowMicros ?? _chooseClock(bootClock ?? bootClockNow);
 
-  /// A clock that keeps counting while the device sleeps where it can be read,
-  /// else a [Stopwatch]; decided once so readings share a time base.
-  static int Function() _defaultClock() {
-    if (bootClockNow() != null) {
-      final sw = Stopwatch()..start();
-      return () => bootClockNow()?.inMicroseconds ?? sw.elapsedMicroseconds;
-    }
+  static int? Function() _chooseClock(Duration? Function() boot) {
+    if (boot() != null) return () => boot()?.inMicroseconds;
     final sw = Stopwatch()..start();
     return () => sw.elapsedMicroseconds;
   }
@@ -227,31 +282,34 @@ class DecisionTimingRegistry {
   /// Remembers every URL of one answer with that answer's pair.
   void remember(Iterable<String> urls, DecisionTiming timing) {
     final at = _nowMicros();
+    if (at == null) return;
     for (final url in urls.toSet()) {
-      final existing = _entries[url];
-      if (existing != null && !_isExpired(existing.atMicros, at)) {
-        if (existing.timing == timing) continue;
-        _entries.remove(url);
-        _entries[url] = (timing: null, atMicros: at);
-        continue;
-      }
-      _entries.remove(url);
-      _entries[url] = (timing: timing, atMicros: at);
+      final live = (_entries.remove(url) ?? const [])
+          .where((e) => !_isExpired(e.atMicros, at) && e.timing != timing)
+          .toList()
+        ..add((timing: timing, atMicros: at));
+      _entries[url] =
+          live.length > _perUrl ? live.sublist(live.length - _perUrl) : live;
     }
     while (_entries.length > capacity) {
       _entries.remove(_entries.keys.first);
     }
   }
 
-  /// The pair of the one live answer that holds exactly [url], or null.
+  /// The pair of the one live answer that holds exactly [url], or null: none
+  /// when no live answer holds it, none when more than one distinct pair does.
   DecisionTiming? timingFor(String url) {
     final found = _entries[url];
     if (found == null) return null;
-    if (_isExpired(found.atMicros, _nowMicros())) {
+    final now = _nowMicros();
+    if (now == null) return null;
+    final live = found.where((e) => !_isExpired(e.atMicros, now)).toList();
+    if (live.isEmpty) {
       _entries.remove(url);
       return null;
     }
-    return found.timing;
+    if (live.length != found.length) _entries[url] = live;
+    return live.length == 1 ? live.single.timing : null;
   }
 
   /// How many URLs are remembered, expired ones included until looked up.

@@ -429,9 +429,54 @@ void main() {
     // The same name in a fragment is not part of the query.
     expect(pair.appendedTo('https://t.example/p#sdk_decision_latency_ms=1'),
         'https://t.example/p?${suffixOf(pair)}#sdk_decision_latency_ms=1');
+    // A `?` inside the query is not the query's start.
+    expect(pair.appendedTo('https://h/v1/tracking?e=abc?'),
+        'https://h/v1/tracking?e=abc?&${suffixOf(pair)}');
+    expect(pair.appendedTo('https://h/v1/tracking?a=1?b=2'),
+        'https://h/v1/tracking?a=1?b=2&${suffixOf(pair)}');
     // A malformed percent sequence cannot name one of ours.
     expect(pair.appendedTo('https://t.example/p?%zz=1'),
         'https://t.example/p?%zz=1&${suffixOf(pair)}');
+  });
+
+  scenario('a malformed matched point never turns a good answer into an error',
+      () async {
+    final bad = jsonEncode(creativeJson('bad'))
+        .replaceFirst('"distance":1', '"distance":1e401');
+    expect(bad, contains('1e401'));
+    final body =
+        '{"success":true,"data":[{"placement":"home","creatives":[$bad,'
+        '${jsonEncode(creativeJson('good'))}]}]}';
+    final t = rig(decision: (_) => ok(body));
+
+    final response = await t.sdk.requestAds(requestOf(t.sdk));
+    final good = response.body.data!.single.creatives!.last;
+
+    t.sdk.fireImpression(good.tracking);
+    await settle();
+    expect(pairOf(firstPartyOnly(t.beacons).single),
+        decisionTimingOf(good.tracking));
+    expect(decisionTimingOf(good.tracking), isNotNull);
+  });
+
+  scenario('every read of the matched points carries the pair', () async {
+    final t = serving('reads');
+    final creative = await ask(t.sdk);
+    final expected = decisionTimingOf(creative.tracking)!;
+
+    final first = creative.matchedPoints.single;
+    final second = creative.matchedPoints.single;
+    expect(identical(first, second), isFalse);
+    expect(decisionTimingOf(first.tracking), expected);
+    expect(decisionTimingOf(second.tracking), expected);
+
+    final raw = creative.contents
+        .firstWhere((c) => c.key == 'matched_points')
+        .value as List;
+    (raw.single as Map)['name'] = 'Edited';
+    final third = creative.matchedPoints.single;
+    expect(third.name, 'Edited');
+    expect(decisionTimingOf(third.tracking), expected);
   });
 
   scenario('a pin or slide view is still reported once per response', () async {
@@ -551,6 +596,31 @@ void main() {
   });
 
   scenario(
+      'a form page that reloads itself before activation reports no form load value',
+      () async {
+    var now = const Duration(seconds: 5);
+    final r = FakeRig(
+        descriptor(timing: pair), fixtures(), DateTime.utc(2026, 11, 12, 15, 0),
+        monotonic: () => now);
+    await r.controller.prepare();
+    now += const Duration(milliseconds: 250);
+    r.say('bridge_ready');
+    r.say('prepared');
+    // The page reloads by itself before activation: a second bridge_ready.
+    now += const Duration(milliseconds: 900);
+    r.say('bridge_ready');
+    now += const Duration(milliseconds: 100);
+    r.say('prepared');
+    await r.controller.open();
+    r.say('activated');
+    r.say('prefill_applied');
+    r.controller.setVisible(true);
+    r.say('event', {'name': descriptorWire});
+
+    expect(r.fired, ['${eventUrl('form_open')}&${suffixOf(pair)}']);
+  });
+
+  scenario(
       'a form that never reached prepared sends the pair without the form load value',
       () async {
     final r = await formOnClock(descriptor(timing: pair), () => null,
@@ -605,7 +675,6 @@ void main() {
     expect(seen[1], seen[0]);
     expect(queryOf(http.Request('GET', seen[0]))['sdk_decision_request_id'],
         pair.requestId);
-    expect(seen[0].queryParameters, contains('sdk_form_load_latency_ms'));
     await controller.dispose();
     sdk.dispose();
   });
@@ -712,6 +781,79 @@ void main() {
     expect(r3.timingFor('https://t/e'), isNull);
   });
 
+  scenario('each answer\'s association with a URL expires on its own',
+      () async {
+    var now = 0;
+    final registry = DecisionTimingRegistry(nowMicros: () => now);
+    const other = DecisionTiming(7, 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee');
+    int minutes(int m) => Duration(minutes: m).inMicroseconds;
+
+    registry.remember(['https://t/a'], pair);
+    now = minutes(20);
+    registry.remember(['https://t/a'], other);
+
+    now = minutes(25);
+    expect(registry.timingFor('https://t/a'), isNull, reason: 'two live');
+    now = minutes(31);
+    expect(registry.timingFor('https://t/a'), other, reason: 'first expired');
+    now = minutes(51);
+    expect(registry.timingFor('https://t/a'), isNull, reason: 'both expired');
+
+    // Remembering the same pair again refreshes its time.
+    now = 0;
+    final r2 = DecisionTimingRegistry(nowMicros: () => now);
+    r2.remember(['https://t/b'], pair);
+    now = minutes(20);
+    r2.remember(['https://t/b'], pair);
+    now = minutes(40);
+    expect(r2.timingFor('https://t/b'), pair);
+
+    // Only the newest two distinct pairs are kept per URL.
+    now = 0;
+    final r3 = DecisionTimingRegistry(nowMicros: () => now);
+    const third = DecisionTiming(9, 'cccccccc-bbbb-4ccc-8ddd-eeeeeeeeeeee');
+    r3.remember(['https://t/c'], pair);
+    now = 1;
+    r3.remember(['https://t/c'], other);
+    now = 2;
+    r3.remember(['https://t/c'], third);
+    expect(r3.timingFor('https://t/c'), isNull);
+    now = minutes(30) + 1;
+    expect(r3.timingFor('https://t/c'), isNull, reason: 'other and third live');
+    now = minutes(30) + 2;
+    expect(r3.timingFor('https://t/c'), third, reason: 'only third is live');
+    now = minutes(30) + 3;
+    expect(r3.timingFor('https://t/c'), isNull, reason: 'all expired');
+  });
+
+  scenario('the clock of the remembered URLs never changes time base',
+      () async {
+    var boot = const Duration(seconds: 100);
+    final registry = DecisionTimingRegistry(bootClock: () => boot);
+    registry.remember(['https://t/a'], pair);
+    boot += const Duration(minutes: 1);
+    expect(registry.timingFor('https://t/a'), pair);
+
+    // The boot clock stops answering: nothing found, nothing new remembered.
+    Duration? failing = const Duration(seconds: 5);
+    final r2 = DecisionTimingRegistry(bootClock: () => failing);
+    r2.remember(['https://t/a'], pair);
+    failing = null;
+    expect(r2.timingFor('https://t/a'), isNull);
+    r2.remember(['https://t/b'], pair);
+    expect(r2.length, 1);
+    failing = const Duration(seconds: 6);
+    expect(r2.timingFor('https://t/b'), isNull);
+
+    // Unreadable when the registry is created: a stopwatch from then on, and a
+    // boot clock that starts answering later is never consulted.
+    Duration? lateBoot;
+    final r3 = DecisionTimingRegistry(bootClock: () => lateBoot);
+    lateBoot = const Duration(days: 9);
+    r3.remember(['https://t/c'], pair);
+    expect(r3.timingFor('https://t/c'), pair);
+  });
+
   scenario('only the last 1,000 URLs are remembered', () async {
     final registry = DecisionTimingRegistry();
     expect(DecisionTimingRegistry.defaultCapacity, 1000);
@@ -730,7 +872,8 @@ void main() {
     expect(small.timingFor('https://t/b'), pair);
   });
 
-  scenario('disposing the SDK forgets every answer', () async {
+  scenario('disposing the SDK forgets every remembered URL association',
+      () async {
     final t = serving('gone');
     await ask(t.sdk);
     final url = firstPartyOf('gone').first;
@@ -820,7 +963,6 @@ void main() {
         creativeJson('eq', experience: leadFormDescriptorJson()));
     final models = <Object>[
       creative.tracking,
-      creative.matchedPoints.single.tracking!,
       creative.slides.single.tracking!,
       creative.interactiveExperience!,
     ];
@@ -835,6 +977,7 @@ void main() {
       expect(m == m, isTrue);
       expect(decisionTimingOf(m), pair);
     }
+    expect(decisionTimingOf(creative.matchedPoints.single.tracking), pair);
     // Two stamped copies of one model differ from each other only as before.
     final other = Creative.fromJson(creativeJson('eq'));
     expect(decisionTimingOf(other.tracking), isNull);

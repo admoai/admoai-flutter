@@ -46,10 +46,26 @@ Feature: The SDK times each decision request and tells the engine on the answer'
   # BR-4
   Scenario: the values go after the query and before a fragment, once
     Given tracking URLs with a query, without one, ending in ? or &, with a fragment
+    And a URL whose query itself contains a ?
     And a URL that already carries one of the values, plain or percent-encoded
     When the SDK adds the values
     Then each is appended with the right separator
+    And a ? inside the query is not taken for its start
     And the URL that already carried one is sent unchanged
+
+  # BR-4
+  Scenario: a malformed matched point never turns a good answer into an error
+    Given an answer with one pin whose distance cannot be read and one normal creative
+    When the app requests ads
+    Then the answer is returned
+    And the normal creative's events carry the pair
+
+  # BR-4
+  Scenario: every read of the matched points carries the pair
+    Given a served Sponsored Pin creative
+    When the app reads its matched points twice and edits a point's name in the raw contents
+    Then each read holds its own objects, each carrying the pair
+    And the edit is visible on the next read
 
   # BR-4
   Scenario: a pin or slide view is still reported once per response
@@ -68,6 +84,12 @@ Feature: The SDK times each decision request and tells the engine on the answer'
     Given a form whose page failed to load and was loaded again
     When the page becomes prepared
     Then the form load time counts from the second load
+
+  # BR-5
+  Scenario: a form page that reloads itself before activation reports no form load value
+    Given a form that became prepared, whose page then reloaded by itself and became prepared again
+    When the form reports an event
+    Then the event carries the pair without sdk_form_load_latency_ms
 
   # BR-5
   Scenario: a form that never reached prepared sends the pair without the form load value
@@ -106,16 +128,28 @@ Feature: The SDK times each decision request and tells the engine on the answer'
     Then it is found, then it is not
 
   # BR-6
+  Scenario: each answer's association with a URL expires on its own
+    Given a URL served by an answer 20 minutes after another answer served it too
+    When it is looked up at minute 25, 31 and 51
+    Then it is not found at 25, found with the later answer's pair at 31, not found at 51
+
+  # BR-6
+  Scenario: the clock of the remembered URLs never changes time base
+    Given the device clock that counts sleep stops answering after URLs were remembered
+    When a remembered URL is looked up and another answer is remembered
+    Then nothing is found and nothing new is remembered
+
+  # BR-6
   Scenario: only the last 1,000 URLs are remembered
     Given more than 1,000 URLs from recent answers
     When the oldest is looked up
     Then it is not found and the newest is
 
   # BR-6
-  Scenario: disposing the SDK forgets every answer
+  Scenario: disposing the SDK forgets every remembered URL association
     Given an answer whose URL fireTracking knew
     When the app disposes the SDK
-    Then fireTracking sends that URL unchanged
+    Then the SDK no longer holds any URL association from that answer
 
   # BR-7
   Scenario: third-party trackers, exported requests and the decision request carry nothing
