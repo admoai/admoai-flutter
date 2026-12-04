@@ -37,7 +37,7 @@ import 'package:logging/logging.dart';
 
 import 'journey_e2e_harness.dart';
 import 'manifest_runner.dart';
-import '../support/timing_values.dart';
+import '../support/latency_pair.dart';
 
 // ── Fixtures ────────────────────────────────────────────────────────────────
 // The shipped demo journey. §B is bound to it rather than a dedicated
@@ -1038,9 +1038,9 @@ void trackingGroup() {
       final fired =
           driver.client.sent.where((u) => u.contains('/v1/tracking')).toList();
       check(fired.length == 2, 'both fires reached the transport');
-      // The SDK adds its timing values after the served query; everything the
+      // The SDK appends its timing pair after the served query; everything the
       // engine returned is kept byte for byte.
-      check(withoutTimingValues(fired[0]) == withoutTimingValues(impression),
+      check(isServedPlusPair(fired[0], impression),
           'the URL was fired byte-identical to what the engine returned');
       check(fired[0] == fired[1], 'the retry re-fired the identical string');
       // Fire-and-forget: locally the engine mints https:// URLs while serving
@@ -1328,9 +1328,7 @@ void completionGroup() {
       final fired =
           driver.client.sent.where((u) => u.contains('/v1/tracking')).toList();
       check(fired.length == 1, 'fireCompletion dispatched exactly one request');
-      check(
-          withoutTimingValues(fired.single) ==
-              withoutTimingValues(completionUrl!),
+      check(isServedPlusPair(fired.single, completionUrl!),
           'it fired the server-provided URL verbatim');
       notes.add('beacon "$cptCustomEventKey" exposed and fired verbatim');
     });

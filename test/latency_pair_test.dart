@@ -130,24 +130,93 @@ void main() {
         isNotEmpty);
   });
 
-  test('a served URL ending in & is matched once the pair is stripped', () {
-    const served = 'https://t/v1/tracking?e=abc&';
-    expect(
-        latencyPairFailures(served: [
-          [served]
-        ], recorded: [
-          [pair(served, '7', id1).replaceFirst('&&', '&')]
-        ]),
-        isEmpty);
-    expect(
-        latencyPairFailures(served: [
-          [served]
-        ], recorded: [
-          [
-            'https://t/v1/tracking?e=abc&sdk_decision_latency_ms=7&sdk_decision_request_id=$id1'
-          ]
-        ]),
-        isEmpty);
+  group('the served URL is kept byte for byte', () {
+    List<String> one(String served, String recorded) => latencyPairFailures(
+          served: [
+            [served]
+          ],
+          recorded: [
+            [recorded]
+          ],
+        );
+    const p7 = 'sdk_decision_latency_ms=7&sdk_decision_request_id=$id1';
+
+    test('a lost & in the served query fails', () {
+      expect(
+          one('https://t/v1/tracking?e=T&&k=d',
+              'https://t/v1/tracking?e=T&k=d&$p7'),
+          isNotEmpty);
+    });
+
+    test('an added & before the pair fails', () {
+      expect(
+          one('https://t/v1/tracking?e=abc',
+              'https://t/v1/tracking?e=abc&&$p7'),
+          isNotEmpty);
+    });
+
+    test('a served query ending in & takes the pair with no extra &', () {
+      expect(
+          one('https://t/v1/tracking?e=abc&',
+              'https://t/v1/tracking?e=abc&$p7'),
+          isEmpty);
+    });
+
+    test('a served #fragment stays after the pair', () {
+      expect(
+          one('https://t/v1/tracking?e=abc#sec',
+              'https://t/v1/tracking?e=abc&$p7#sec'),
+          isEmpty);
+      expect(
+          one('https://t/v1/tracking?e=abc#sec',
+              'https://t/v1/tracking?e=abc#sec&$p7'),
+          isNotEmpty);
+    });
+
+    test('a served URL without a query gets ?<pair>', () {
+      expect(
+          one('https://t/v1/tracking', 'https://t/v1/tracking?$p7'), isEmpty);
+    });
+
+    test('a served URL already holding a timing key is sent unchanged', () {
+      const served = 'https://t/v1/tracking?e=abc&sdk_decision_latency_ms=1';
+      expect(one(served, served), isNotEmpty,
+          reason: 'everyBeaconCarriesPair still wants the pair');
+      expect(
+          latencyPairFailures(
+            served: [
+              [served]
+            ],
+            recorded: [
+              [served]
+            ],
+            everyBeaconCarriesPair: false,
+            distinctIdAcrossResponses: false,
+          ),
+          isEmpty);
+      expect(
+          latencyPairFailures(
+            served: [
+              [served]
+            ],
+            recorded: [
+              ['$served&$p7']
+            ],
+            everyBeaconCarriesPair: false,
+            distinctIdAcrossResponses: false,
+          ),
+          isNotEmpty);
+    });
+
+    test('expectedSend and isServedPlusPair agree', () {
+      expect(expectedSend('https://t/x?a=1#f', '3', id1),
+          'https://t/x?a=1&sdk_decision_latency_ms=3&sdk_decision_request_id=$id1#f');
+      expect(
+          isServedPlusPair('https://t/x?a=1&$p7', 'https://t/x?a=1'), isTrue);
+      expect(
+          isServedPlusPair('https://t/x?a=1&&$p7', 'https://t/x?a=1'), isFalse);
+      expect(isServedPlusPair('https://t/x?a=1', 'https://t/x?a=1'), isFalse);
+    });
   });
 
   test(

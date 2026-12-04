@@ -1,16 +1,15 @@
 /// The values the SDK adds to its own first-party tracking events (sdk_decision_latency_ms,
-/// sdk_decision_request_id, sdk_form_load_latency_ms). Scenario runners compare a beacon on the
-/// address without them: the served address is what the scenario names, and the values differ
-/// on every run.
+/// sdk_decision_request_id, sdk_form_load_latency_ms). The served address is what the scenario
+/// names, and the values differ on every run.
 const timingValueNames = {
   'sdk_decision_latency_ms',
   'sdk_decision_request_id',
   'sdk_form_load_latency_ms',
 };
 
-/// `url` without the timing values, every other character kept as it was sent. Empty query
-/// segments go too, so a served `?e=abc&` and the `?e=abc&<pair>` the SDK sent for it both
-/// read `?e=abc`: compare `withoutTimingValues(recorded)` with `withoutTimingValues(served)`.
+/// `url` without the timing values, for IDENTIFYING which served beacon a recorded URL is (a label
+/// or a lookup key). Empty query segments go too, so it hides lost or added `&`: never use it to
+/// assert "the same URL"; that is `isServedPlusPair` in latency_pair.dart.
 String withoutTimingValues(String url) {
   final queryStart = url.indexOf('?');
   if (queryStart < 0) return url;

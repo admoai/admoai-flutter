@@ -299,8 +299,9 @@ Future<void> _run(Map<String, dynamic> entry, List<String> notes) async {
 //   `engineAcceptsEveryBeacon`: the engine answered every tracking GET with a status below 400.
 //   Always: the total number of tracking GETs equals the expected total — nothing stray.
 
-// The served address, without any timing value: a recorded beacon is stripped the same way, so
-// the two meet even when a served URL ends in `&`.
+// The served address, without any timing value, to IDENTIFY a beacon: a recorded one is stripped
+// the same way, so the two meet. That the recorded URL is the served one plus the pair, byte for
+// byte, is judged separately by `isServedPlusPair`.
 Iterable<String> _viewUrls(MatchedPoint p) =>
     (p.tracking?.views ?? const []).map((t) => withoutTimingValues(t.url));
 
@@ -397,6 +398,25 @@ Future<void> _runPinTracking(
   }
   await Future<void>.delayed(const Duration(milliseconds: 1500));
   final sent = tracking();
+  // Every served first-party tracker of every response, by identity, to judge each sent URL.
+  final servedByIdentity = <String, Set<String>>{};
+  for (final p in responses.expand((pins) => pins)) {
+    final t = p.tracking;
+    for (final item in [
+      ...?t?.views,
+      ...?t?.taps,
+      ...?t?.clicks,
+    ]) {
+      servedByIdentity
+          .putIfAbsent(withoutTimingValues(item.url), () => {})
+          .add(item.url);
+    }
+  }
+  for (final raw in client.sent.where((u) => u.contains('/v1/tracking'))) {
+    final candidates = servedByIdentity[withoutTimingValues(raw)] ?? const {};
+    check(candidates.any((s) => isServedPlusPair(raw, s)),
+        'a sent beacon is a served URL plus the timing pair, byte for byte (got $raw)');
+  }
   final counts = <String, int>{};
   for (final u in sent) {
     counts.update(u, (n) => n + 1, ifAbsent: () => 1);
@@ -609,6 +629,9 @@ Future<void> runSlideTracking(
   List<String> notes, {
   Duration quietPeriod = const Duration(milliseconds: 1500),
   Duration deadline = const Duration(seconds: 10),
+  // False only for an offline creative the SDK never measured a decision for: its beacons carry
+  // no pair, so they are the served URLs exactly.
+  bool expectPair = true,
 }) async {
   final unknownKeys =
       block.keys.where((k) => k != 'steps' && k != 'expect').toList();
@@ -657,6 +680,20 @@ Future<void> runSlideTracking(
   // So a stray or duplicate beacon arriving late is still caught.
   await Future<void>.delayed(quietPeriod);
 
+  final servedTrackers = [
+    for (final slide in creative.slides) ...[
+      ...?slide.tracking?.views,
+      ...?slide.tracking?.clicks,
+    ],
+    ...?creative.tracking.clicks,
+  ].map((t) => t.url).toList();
+  for (final raw in client.sent) {
+    check(
+        servedTrackers.any((s) =>
+            withoutTimingValues(s) == withoutTimingValues(raw) &&
+            (isServedPlusPair(raw, s) || (!expectPair && raw == s))),
+        'a dispatched beacon is a served URL plus the timing pair, byte for byte (got $raw)');
+  }
   final sent = client.sent.map(withoutTimingValues).toList();
   final dispatched = <Map<String, dynamic>>[];
   for (final url in sent) {

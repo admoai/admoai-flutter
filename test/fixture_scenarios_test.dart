@@ -7,8 +7,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 import 'support/creative_expectations.dart';
+import 'support/latency_pair.dart';
 import 'support/dispatch_recording_client.dart';
-import 'support/timing_values.dart';
 
 // Shared fixture scenarios (@admoai/sdk-scenarios schemaVersion 4, admoai/adhub#4734)
 //
@@ -174,7 +174,7 @@ Future<void> _runSlideTracking(String id, _Json wire, _Json block) async {
     if (url == null) {
       fail('$id: beacon $beacon names no tracker of the creative');
     }
-    firstParty.add(withoutTimingValues(url));
+    firstParty.add(url);
   }
   final thirdParty = <String>[];
   for (final trackerId in _strings(expected['thirdPartyBeacons'])) {
@@ -186,22 +186,41 @@ Future<void> _runSlideTracking(String id, _Json wire, _Json block) async {
     thirdParty.add(tracker.url);
   }
 
-  // Third-party URLs are compared RAW: only the first-party list is stripped
-  // of the SDK's timing values.
-  List<String> firstPartyOf(Iterable<String> urls) => urls
-      .where((u) => !thirdPartyUrls.contains(u))
-      .map(withoutTimingValues)
-      .toList();
+  // Third-party URLs are compared RAW. A first-party beacon is the served URL with the SDK's
+  // timing pair appended, byte for byte (`isServedPlusPair`); a served URL the SDK had no
+  // measured answer for is sent exactly as served.
+  List<String> firstPartyOf(Iterable<String> urls) =>
+      urls.where((u) => !thirdPartyUrls.contains(u)).toList();
 
+  bool isServed(String sent, String servedUrl) =>
+      sent == servedUrl || isServedPlusPair(sent, servedUrl);
+
+  final dispatchedFirstParty = firstPartyOf(client.dispatched);
   expect(
-    firstPartyOf(client.dispatched),
-    equals(firstParty),
-    reason: '$id: first-party beacons, in dispatch order',
+    dispatchedFirstParty.length == firstParty.length &&
+        [
+          for (var i = 0; i < firstParty.length; i++)
+            isServed(dispatchedFirstParty[i], firstParty[i])
+        ].every((ok) => ok),
+    isTrue,
+    reason:
+        '$id: first-party beacons, in dispatch order (want $firstParty plus the pair, got $dispatchedFirstParty)',
   );
+  final remaining = [...firstParty];
+  final unmatched = <String>[];
+  for (final url in firstPartyOf(received)) {
+    final i = remaining.indexWhere((s) => isServed(url, s));
+    if (i < 0) {
+      unmatched.add(url);
+    } else {
+      remaining.removeAt(i);
+    }
+  }
   expect(
-    firstPartyOf(received)..sort(),
-    equals([...firstParty]..sort()),
-    reason: '$id: first-party beacons sent',
+    unmatched.isEmpty && remaining.isEmpty,
+    isTrue,
+    reason:
+        '$id: first-party beacons sent (unmatched $unmatched, not sent $remaining)',
   );
   expect(
     client.dispatched.where(thirdPartyUrls.contains).toList()..sort(),

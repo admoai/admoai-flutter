@@ -275,6 +275,7 @@ void main() {
         [],
         quietPeriod: const Duration(milliseconds: 20),
         deadline: const Duration(milliseconds: 500),
+        expectPair: false,
       );
     }
 
