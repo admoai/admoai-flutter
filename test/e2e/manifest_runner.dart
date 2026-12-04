@@ -6,6 +6,8 @@ import 'package:admoai/src/models/interactive_experience.dart'
     show leadGenerationLaunch;
 
 import '../support/creative_expectations.dart';
+import '../support/latency_pair.dart';
+import '../support/timing_values.dart';
 import 'journey_e2e_harness.dart';
 
 /// Shared cross-SDK manifest interpreter.
@@ -23,8 +25,9 @@ import 'journey_e2e_harness.dart';
 /// sleeps) stays hand-written, because that genuinely differs per platform.
 
 /// The manifest `schemaVersion`s this runner executes. 7 is 6 plus `request.interactiveExperience`
-/// (@admoai/sdk-scenarios 4.0.0); 8 adds `expect.creative.interactiveExperience` (4.1.0).
-const supportedSchemaVersions = {6, 7, 8};
+/// (@admoai/sdk-scenarios 4.0.0); 8 adds `expect.creative.interactiveExperience` (4.1.0); 9 adds
+/// `latencyPair` on a live scenario (4.3.0).
+const supportedSchemaVersions = {6, 7, 8, 9};
 
 /// Throws a [StateError] naming the fix when [schemaVersion] is not one this runner executes.
 void requireSupportedSchemaVersion(Object? schemaVersion) {
@@ -33,7 +36,7 @@ void requireSupportedSchemaVersion(Object? schemaVersion) {
     'scenarios.json is schemaVersion $schemaVersion; this runner knows schemaVersion '
     '${(supportedSchemaVersions.toList()..sort()).join(' and ')} (the live expect.creative keys metadata, templateKey, contentKeys, '
     'styleIn, journeyStageKey, slides and clickKeys, and slideTracking on a live scenario; request.device and a request.custom[].value that is a list of strings; '
-    'and, from schemaVersion 7, request.interactiveExperience sent through the Lead Generation opt-in, and from schemaVersion 8 expect.creative.interactiveExperience); fixtureScenarios and their slideTracking run as unit tests in '
+    'and, from schemaVersion 7, request.interactiveExperience sent through the Lead Generation opt-in, from schemaVersion 8 expect.creative.interactiveExperience, and from schemaVersion 9 latencyPair); fixtureScenarios and their slideTracking run as unit tests in '
     'test/fixture_scenarios_test.dart',
   );
 }
@@ -252,6 +255,11 @@ Future<void> _run(Map<String, dynamic> entry, List<String> notes) async {
       await runSlideTracking(
           slideTracking, driver.sdk, driver.client, creatives.first, notes);
     }
+    final latencyPair = entry['latencyPair'] as Map<String, dynamic>?;
+    if (latencyPair != null) {
+      check(outcome == 'served', 'latencyPair requires outcome served');
+      await _runLatencyPair(latencyPair, driver, built, creatives.first, notes);
+    }
     final pinTracking = entry['pinTracking'] as Map<String, dynamic>?;
     if (pinTracking != null) {
       await _runPinTracking(
@@ -314,8 +322,12 @@ Future<void> _runPinTracking(
     return pins[i];
   }
 
-  List<String> tracking() =>
-      client.sent.where((u) => u.contains('/v1/tracking')).toList();
+  // Compared on the served address: the SDK adds its timing values to a first-party beacon and
+  // they differ on every run.
+  List<String> tracking() => client.sent
+      .where((u) => u.contains('/v1/tracking'))
+      .map(withoutTimingValues)
+      .toList();
 
   // The decision that served this scenario went through the recorder too; only beacons count.
   client.sent.clear();
@@ -440,6 +452,112 @@ Future<void> _runPinTracking(
       '${sent.length} sent in total');
 }
 
+// ---- Decision latency pair (schemaVersion 9) ----
+//
+// `latencyPair` asks the SDK for the scenario's request `responses` times, one after the other,
+// and for each response fires the listed beacons on its first creative through the SDK's own
+// helpers (`impression` -> fireImpression "default"; `click` -> fireClick "default", else the
+// first click key; `custom` -> fireCustomEvent with the first custom key). What reached the
+// engine is judged by the pure checks in test/support/latency_pair.dart.
+
+Future<void> _runLatencyPair(
+  Map<String, dynamic> block,
+  Driver driver,
+  DecisionRequest built,
+  Creative first,
+  List<String> notes,
+) async {
+  final sdk = driver.sdk;
+  final client = driver.client;
+  final responses = block['responses'] as int;
+  final fire = (block['fire'] as List).cast<String>();
+  final e = block['expect'] as Map<String, dynamic>;
+
+  List<String> tracking() =>
+      client.sent.where((u) => u.contains('/v1/tracking')).toList();
+
+  final served = <List<String>>[];
+  final recorded = <List<String>>[];
+  for (var r = 0; r < responses; r++) {
+    // The first response is the one that already served the scenario's creative checks.
+    final creative = r == 0
+        ? first
+        : (await sdk.requestAds(built))
+            .body
+            .data
+            ?.firstOrNull
+            ?.creatives
+            ?.firstOrNull;
+    check(creative != null, 'response ${r + 1} serves a creative');
+    final t = creative!.tracking;
+    // The decisions went through the recorder too; only the beacons of this response count.
+    client.sent.clear();
+    client.answered.clear();
+    for (final item in fire) {
+      switch (item) {
+        case 'impression':
+          sdk.fireImpression(t, key: 'default');
+        case 'click':
+          final keys = (t.clicks ?? const <TrackingItem>[]).map((c) => c.key);
+          check(keys.isNotEmpty, 'the creative serves a click beacon');
+          sdk.fireClick(t,
+              key: keys.contains('default') ? 'default' : keys.first);
+        case 'custom':
+          final keys = (t.custom ?? const <TrackingItem>[]).map((c) => c.key);
+          check(keys.isNotEmpty, 'the creative serves a custom beacon');
+          sdk.fireCustomEvent(t, keys.first);
+      }
+    }
+    final deadline = DateTime.now().add(const Duration(seconds: 10));
+    while (
+        tracking().length < fire.length && DateTime.now().isBefore(deadline)) {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    }
+    // So a stray or duplicate beacon arriving late is still caught.
+    await Future<void>.delayed(const Duration(milliseconds: 1500));
+    recorded.add(tracking());
+    check(recorded.last.length == fire.length,
+        'response ${r + 1}: exactly ${fire.length} first-party beacon(s) are sent (got ${recorded.last.length})');
+    served.add([
+      for (final list in [t.impressions, t.clicks, t.custom])
+        for (final item in list ?? const <TrackingItem>[]) item.url,
+    ]);
+    if (e['engineAcceptsEveryBeacon'] == true) {
+      await _checkEngineAccepts(client, recorded.last.length);
+    }
+  }
+
+  final failures = latencyPairFailures(
+    served: served,
+    recorded: recorded,
+    everyBeaconCarriesPair: e['everyBeaconCarriesPair'] == true,
+    samePairWithinResponse: e['samePairWithinResponse'] == true,
+    distinctIdAcrossResponses: e['distinctIdAcrossResponses'] == true,
+  );
+  check(failures.isEmpty, failures.join('; '));
+  notes.add('$responses response(s), '
+      '${recorded.map((r) => r.length).toList()} beacon(s) each, ids '
+      '${recorded.map((r) => pairOf(r.first)?.id).toList()}');
+}
+
+/// `engineAcceptsEveryBeacon`: the engine answered every tracking GET of the response, and none
+/// with a status of 400 or more.
+Future<void> _checkEngineAccepts(RecordingClient client, int sent) async {
+  List<(String, int)> answers() =>
+      client.answered.where((a) => a.$1.contains('/v1/tracking')).toList();
+  final deadline = DateTime.now().add(const Duration(seconds: 10));
+  while (answers().length < sent && DateTime.now().isBefore(deadline)) {
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+  }
+  final all = answers();
+  check(all.length == sent,
+      'the engine answered every beacon (${all.length}/$sent)');
+  final rejected =
+      all.where((a) => a.$2 < 200 || a.$2 >= 400).map((a) => a.$2).toList();
+  check(rejected.isEmpty,
+      'the engine accepts every beacon (rejected: $rejected)');
+}
+
 // ---- Carousel slide tracking (schemaVersion 5) ----
 //
 // A live `slideTracking` replays what an app does with a served Carousel through the SDK's public
@@ -523,7 +641,7 @@ Future<void> runSlideTracking(
   // So a stray or duplicate beacon arriving late is still caught.
   await Future<void>.delayed(quietPeriod);
 
-  final sent = List<String>.of(client.sent);
+  final sent = client.sent.map(withoutTimingValues).toList();
   final dispatched = <Map<String, dynamic>>[];
   for (final url in sent) {
     final beacon = describeBeacon(creative, url);
@@ -625,6 +743,7 @@ const knownScenarioKeys = {
   'expect',
   'pinTracking',
   'slideTracking',
+  'latencyPair', // schemaVersion 9
 };
 
 /// Keys of `request` this interpreter executes; one outside it FAILS the scenario.
@@ -757,6 +876,9 @@ List<String> validateScenarioShape(Map<String, dynamic> entry) {
   if (request.containsKey('interactiveExperience')) {
     problems.addAll(_interactiveExperienceProblems(
         request['interactiveExperience'], unknownIn));
+  }
+  if (entry.containsKey('latencyPair')) {
+    problems.addAll(latencyPairShapeProblems(entry['latencyPair']));
   }
   final unknownExpect = unknownIn(entry['expect'], knownExpectKeys);
   if (unknownExpect.isNotEmpty) {
