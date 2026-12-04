@@ -120,12 +120,16 @@ String expectedSend(String served, String latency, String id) {
   return '$head$separator$latencyKey=$latency&$requestIdKey=$id$fragment';
 }
 
-/// True when [recorded] is [served] with the SDK's pair appended, byte for byte; when [served]
+/// True when [recorded] is [served] with a pair the SDK can send appended, byte for byte; when [served]
 /// already holds a timing key, true only for an identical [recorded].
 bool isServedPlusPair(String recorded, String served) {
   if (_holdsTimingKey(served)) return recorded == served;
   final pair = pairOf(recorded);
   if (pair == null) return false;
+  if (!_latencyValue.hasMatch(pair.latency) ||
+      !_requestIdValue.hasMatch(pair.id)) {
+    return false;
+  }
   return recorded == expectedSend(served, pair.latency, pair.id);
 }
 

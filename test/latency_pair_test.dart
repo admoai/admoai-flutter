@@ -217,6 +217,25 @@ void main() {
           isServedPlusPair('https://t/x?a=1&&$p7', 'https://t/x?a=1'), isFalse);
       expect(isServedPlusPair('https://t/x?a=1', 'https://t/x?a=1'), isFalse);
     });
+
+    test('an appended pair with a value the SDK never sends is refused', () {
+      const plain = 'https://t/x?e=T';
+      expect(
+          isServedPlusPair(
+              '$plain&sdk_decision_latency_ms=-1&sdk_decision_request_id=$id1',
+              plain),
+          isFalse);
+      expect(
+          isServedPlusPair(
+              '$plain&sdk_decision_latency_ms=5&sdk_decision_request_id=invalid',
+              plain),
+          isFalse);
+      expect(
+          isServedPlusPair(
+              '$plain&sdk_decision_latency_ms=5&sdk_decision_request_id=${id1.toUpperCase()}',
+              plain),
+          isFalse);
+    });
   });
 
   test(
