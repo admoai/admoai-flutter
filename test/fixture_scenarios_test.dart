@@ -8,6 +8,7 @@ import 'package:http/testing.dart';
 
 import 'support/creative_expectations.dart';
 import 'support/dispatch_recording_client.dart';
+import 'support/timing_values.dart';
 
 // Shared fixture scenarios (@admoai/sdk-scenarios schemaVersion 4, admoai/adhub#4734)
 //
@@ -124,7 +125,7 @@ Future<void> _runSlideTracking(String id, _Json wire, _Json block) async {
   final received = <String>[];
   final client = DispatchRecordingClient(
     MockClient((request) async {
-      received.add(request.url.toString());
+      received.add(withoutTimingValues(request.url.toString()));
       return http.Response('', 200);
     }),
   );
@@ -186,7 +187,10 @@ Future<void> _runSlideTracking(String id, _Json wire, _Json block) async {
   }
 
   expect(
-    client.dispatched.where((u) => !thirdPartyUrls.contains(u)).toList(),
+    client.dispatched
+        .map(withoutTimingValues)
+        .where((u) => !thirdPartyUrls.contains(u))
+        .toList(),
     equals(firstParty),
     reason: '$id: first-party beacons, in dispatch order',
   );
@@ -196,7 +200,11 @@ Future<void> _runSlideTracking(String id, _Json wire, _Json block) async {
     reason: '$id: first-party beacons sent',
   );
   expect(
-    client.dispatched.where(thirdPartyUrls.contains).toList()..sort(),
+    client.dispatched
+        .map(withoutTimingValues)
+        .where(thirdPartyUrls.contains)
+        .toList()
+      ..sort(),
     equals([...thirdParty]..sort()),
     reason: '$id: third-party beacons',
   );

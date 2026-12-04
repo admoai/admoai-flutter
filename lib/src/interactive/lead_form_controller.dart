@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show PlatformException;
 
+import '../decision_timing.dart';
 import '../models/interactive_experience.dart';
 import 'bridge_protocol.dart';
 import 'lead_form_presentation.dart';
@@ -152,6 +153,14 @@ class LeadFormController {
   Set<StandardAttributeKey> _requested = const <StandardAttributeKey>{};
   Map<String, String> _authorizedEvents = const <String, String>{};
   final Set<String> _fired = <String>{};
+
+  /// When the latest load of the page started, until the page answered
+  /// `prepared`; null when that clock could not be read.
+  Duration? _formLoadStart;
+
+  /// How long the latest load took, once the page answered `prepared`. Null
+  /// until then, and the events then carry the pair without it.
+  int? _formLoadMs;
   int _lookupId = 0;
   bool _prefillDone = true;
   Timer? _lookupTimer;
@@ -490,8 +499,13 @@ class LeadFormController {
     // app drops can be finalized (and its view destroyed).
     _events ??= _surface.events.listen(_forwardWeakly(WeakReference(this)));
     _arm(_contract.bridgeReadyTimeoutMs, const {'bridge_ready'});
+    final launchUrl = _launchUrlWithIdentity();
+    // The form load time runs from the latest load of the page to its
+    // `prepared`: each reload or retry restarts it.
+    _formLoadStart = _monotonic();
+    _formLoadMs = null;
     try {
-      await _surface.create(surfaceId, _launchUrlWithIdentity());
+      await _surface.create(surfaceId, launchUrl);
     } catch (e) {
       // A late answer for a view already replaced (a retry) changes nothing.
       if (_disposed || generation != _surfaceGeneration) return;
@@ -745,6 +759,15 @@ class LeadFormController {
     final recovering = _pageRecovering && !_activateSent;
     if (_state.value is! LeadFormPreparing && !recovering) return;
     _clearDeadline();
+    final loadStart = _formLoadStart;
+    if (loadStart != null) {
+      _formLoadStart = null;
+      final end = _monotonic();
+      if (end != null) {
+        _formLoadMs =
+            wholeMilliseconds(loadStart.inMicroseconds, end.inMicroseconds);
+      }
+    }
     // Clear the pending open before listeners run: one that calls open() on
     // Prepared activates once, and so do we only if it did not.
     final openWasPending = _pendingOpen;
@@ -864,7 +887,13 @@ class LeadFormController {
     }
     if (!_fired.add(name)) return;
     try {
-      _fireTracking(url);
+      // The pair of the answer that carried the form, and the form load time,
+      // are added once here, so every retry sends the same address. A form
+      // with no pair fires its URL as authorized.
+      final timing = decisionTimingOf(_descriptor);
+      _fireTracking(timing == null
+          ? url
+          : timing.appendedTo(url, formLoadMs: _formLoadMs));
     } catch (e) {
       _log('Lead form event not reported: $name (${e.runtimeType})');
     }
