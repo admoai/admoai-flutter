@@ -299,8 +299,10 @@ Future<void> _run(Map<String, dynamic> entry, List<String> notes) async {
 //   `engineAcceptsEveryBeacon`: the engine answered every tracking GET with a status below 400.
 //   Always: the total number of tracking GETs equals the expected total — nothing stray.
 
+// The served address, without any timing value: a recorded beacon is stripped the same way, so
+// the two meet even when a served URL ends in `&`.
 Iterable<String> _viewUrls(MatchedPoint p) =>
-    (p.tracking?.views ?? const []).map((t) => t.url);
+    (p.tracking?.views ?? const []).map((t) => withoutTimingValues(t.url));
 
 Future<void> _runPinTracking(
   Map<String, dynamic> pinTracking,
@@ -370,7 +372,8 @@ Future<void> _runPinTracking(
       final p = pick(tap);
       sdk.trackPointTap(p);
       for (final t in p.tracking?.taps ?? const <TrackingItem>[]) {
-        expectedInteractions.update(t.url, (n) => n + 1, ifAbsent: () => 1);
+        expectedInteractions.update(withoutTimingValues(t.url), (n) => n + 1,
+            ifAbsent: () => 1);
       }
     }
     final click = step['click'] as int?;
@@ -378,7 +381,8 @@ Future<void> _runPinTracking(
       final p = pick(click);
       sdk.trackPointClick(p);
       for (final t in p.tracking?.clicks ?? const <TrackingItem>[]) {
-        expectedInteractions.update(t.url, (n) => n + 1, ifAbsent: () => 1);
+        expectedInteractions.update(withoutTimingValues(t.url), (n) => n + 1,
+            ifAbsent: () => 1);
       }
     }
   }
@@ -493,19 +497,23 @@ Future<void> _runLatencyPair(
     // The decisions went through the recorder too; only the beacons of this response count.
     client.sent.clear();
     client.answered.clear();
+    final servedForFired = <String>[];
     for (final item in fire) {
       switch (item) {
         case 'impression':
           sdk.fireImpression(t, key: 'default');
+          servedForFired.add(_servedUrl(t.impressions, 'default'));
         case 'click':
           final keys = (t.clicks ?? const <TrackingItem>[]).map((c) => c.key);
           check(keys.isNotEmpty, 'the creative serves a click beacon');
-          sdk.fireClick(t,
-              key: keys.contains('default') ? 'default' : keys.first);
+          final key = keys.contains('default') ? 'default' : keys.first;
+          sdk.fireClick(t, key: key);
+          servedForFired.add(_servedUrl(t.clicks, key));
         case 'custom':
           final keys = (t.custom ?? const <TrackingItem>[]).map((c) => c.key);
           check(keys.isNotEmpty, 'the creative serves a custom beacon');
           sdk.fireCustomEvent(t, keys.first);
+          servedForFired.add(_servedUrl(t.custom, keys.first));
       }
     }
     final deadline = DateTime.now().add(const Duration(seconds: 10));
@@ -518,10 +526,7 @@ Future<void> _runLatencyPair(
     recorded.add(tracking());
     check(recorded.last.length == fire.length,
         'response ${r + 1}: exactly ${fire.length} first-party beacon(s) are sent (got ${recorded.last.length})');
-    served.add([
-      for (final list in [t.impressions, t.clicks, t.custom])
-        for (final item in list ?? const <TrackingItem>[]) item.url,
-    ]);
+    served.add(servedForFired);
     if (e['engineAcceptsEveryBeacon'] == true) {
       await _checkEngineAccepts(client, recorded.last.length);
     }
@@ -538,6 +543,13 @@ Future<void> _runLatencyPair(
   notes.add('$responses response(s), '
       '${recorded.map((r) => r.length).toList()} beacon(s) each, ids '
       '${recorded.map((r) => pairOf(r.first)?.id).toList()}');
+}
+
+/// The URL the creative served for [key] in [items].
+String _servedUrl(List<TrackingItem>? items, String key) {
+  final match = (items ?? const <TrackingItem>[]).where((i) => i.key == key);
+  check(match.isNotEmpty, 'the creative serves a beacon "$key"');
+  return match.first.url;
 }
 
 /// `engineAcceptsEveryBeacon`: the engine answered every tracking GET of the response, and none
@@ -573,14 +585,18 @@ Future<void> _checkEngineAccepts(RecordingClient client, int sent) async {
 Map<String, dynamic>? describeBeacon(Creative creative, String url) {
   for (final slide in creative.slides) {
     for (final t in slide.tracking?.views ?? const <TrackingItem>[]) {
-      if (t.url == url) return {'slide': slide.position, 'view': t.key};
+      if (withoutTimingValues(t.url) == url) {
+        return {'slide': slide.position, 'view': t.key};
+      }
     }
     for (final t in slide.tracking?.clicks ?? const <TrackingItem>[]) {
-      if (t.url == url) return {'slide': slide.position, 'click': t.key};
+      if (withoutTimingValues(t.url) == url) {
+        return {'slide': slide.position, 'click': t.key};
+      }
     }
   }
   for (final t in creative.tracking.clicks ?? const <TrackingItem>[]) {
-    if (t.url == url) return {'click': t.key};
+    if (withoutTimingValues(t.url) == url) return {'click': t.key};
   }
   return null;
 }

@@ -212,13 +212,22 @@ List<String> firstPartyTrackingUrls(List<Decision> decisions) {
     ]) {
       add(list);
     }
-    _safely(() {
-      for (final point in creative.matchedPoints) {
-        add(point.tracking?.views);
-        add(point.tracking?.taps);
-        add(point.tracking?.clicks);
+    // One raw point at a time, each in its own try: a point that cannot be
+    // parsed (a distance of 1e401, say) skips only itself.
+    for (final content in creative.contents) {
+      if (content.key != matchedPointsContentKey) continue;
+      final raw = content.value;
+      if (raw is! List) break;
+      for (final entry in raw) {
+        _safely(() {
+          final point = MatchedPoint.tryFromJson(entry);
+          add(point?.tracking?.views);
+          add(point?.tracking?.taps);
+          add(point?.tracking?.clicks);
+        });
       }
-    });
+      break;
+    }
     _safely(() {
       for (final slide in creative.slides) {
         add(slide.tracking?.views);

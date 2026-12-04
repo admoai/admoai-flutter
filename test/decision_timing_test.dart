@@ -459,6 +459,38 @@ void main() {
     expect(decisionTimingOf(good.tracking), isNotNull);
   });
 
+  scenario('a malformed pin next to a valid one skips only itself', () async {
+    final json = creativeJson('mixed');
+    final points = (json['contents'] as List).first['value'] as List;
+    // The unreadable pin comes first and has no beacons of its own: only its valid sibling
+    // holds the address fired below.
+    points.insert(0, {
+      'id': 'bad',
+      'name': 'Bad',
+      'latitude': 1,
+      'longitude': 1,
+      'distance': 7
+    });
+    final body = jsonEncode({
+      'success': true,
+      'data': [
+        {
+          'placement': 'home',
+          'creatives': [json],
+        },
+      ],
+    }).replaceFirst('"distance":7', '"distance":1e401');
+    expect(body, contains('1e401'));
+    final t = rig(decision: (_) => ok(body));
+
+    await t.sdk.requestAds(requestOf(t.sdk));
+    t.sdk.fireTracking('https://t.example/mixed/pin-view?e=%2Bab%3D%3D');
+    await settle();
+
+    final fired = firstPartyOnly(t.beacons).single;
+    expect(pairOf(fired), isNotNull);
+  });
+
   scenario('every read of the matched points carries the pair', () async {
     final t = serving('reads');
     final creative = await ask(t.sdk);

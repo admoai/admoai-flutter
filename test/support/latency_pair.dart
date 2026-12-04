@@ -5,8 +5,11 @@
 // What the manifest claims, per response: every recorded beacon ends with
 // `sdk_decision_latency_ms=<n>&sdk_decision_request_id=<id>` appended after the served URL's own
 // query, each key exactly once, and taking the two keys off gives back a served URL byte for
-// byte (so the signed token is untouched). All beacons of one response carry the identical
+// byte (so the signed token is untouched). The stripped recorded URLs equal, as a multiset, the
+// stripped served URLs of the beacons fired. All beacons of one response carry the identical
 // pair; two responses carry different ids.
+
+import 'timing_values.dart';
 
 const latencyKey = 'sdk_decision_latency_ms';
 const requestIdKey = 'sdk_decision_request_id';
@@ -62,6 +65,12 @@ List<String> latencyPairShapeProblems(Object? block) {
     if (unknownExpect.isNotEmpty) {
       problems.add(
           'every latencyPair.expect key is one this runner executes (unknown: $unknownExpect)');
+    }
+    for (final entry in expect.entries) {
+      if (entry.value is! bool) {
+        problems.add(
+            'latencyPair.expect.${entry.key} is a boolean (got ${entry.value})');
+      }
     }
   }
   return problems;
@@ -133,20 +142,16 @@ List<String> latencyPairFailures({
             failures.add('$where: $key appears exactly once (got $n in $url)');
           }
         }
-        if (pair != null) {
-          final withoutPair = url.substring(0, url.length - _pairLength(url));
-          // The served URL had no query when the SDK had to open one with `?`.
-          final separator = url[url.length - _pairLength(url)];
-          final opensQuery = !withoutPair.contains('?');
-          if (separator != (opensQuery ? '?' : '&') ||
-              !served[r].contains(withoutPair)) {
-            failures.add(
-                '$where: removing the pair gives back a URL the creative served '
-                '(got $withoutPair)');
-          }
-        }
       }
       if (pair != null) pairs.add(pair);
+    }
+    final want = served[r].map(withoutTimingValues).toList()..sort();
+    final got = recorded[r].map(withoutTimingValues).toList()..sort();
+    if (want.length != got.length ||
+        List.generate(want.length, (i) => want[i] == got[i]).contains(false)) {
+      failures.add(
+          '$where: the beacons, without the pair, are the served URLs of the beacons fired '
+          '(want $want, got $got)');
     }
     if (samePairWithinResponse && pairs.length == recorded[r].length) {
       final distinct = pairs.map((p) => '${p.latency}/${p.id}').toSet();
@@ -166,9 +171,4 @@ List<String> latencyPairFailures({
     }
   }
   return failures;
-}
-
-int _pairLength(String url) {
-  final m = _pairSuffix.firstMatch(url)!;
-  return url.length - m.start;
 }

@@ -17,7 +17,8 @@ void main() {
       latencyPairFailures(
         served: served ??
             [
-              for (final _ in recorded) [impression, click]
+              for (final r in recorded)
+                [impression, click].take(r.length).toList()
             ],
         recorded: recorded,
       );
@@ -129,6 +130,52 @@ void main() {
         isNotEmpty);
   });
 
+  test('a served URL ending in & is matched once the pair is stripped', () {
+    const served = 'https://t/v1/tracking?e=abc&';
+    expect(
+        latencyPairFailures(served: [
+          [served]
+        ], recorded: [
+          [pair(served, '7', id1).replaceFirst('&&', '&')]
+        ]),
+        isEmpty);
+    expect(
+        latencyPairFailures(served: [
+          [served]
+        ], recorded: [
+          [
+            'https://t/v1/tracking?e=abc&sdk_decision_latency_ms=7&sdk_decision_request_id=$id1'
+          ]
+        ]),
+        isEmpty);
+  });
+
+  test(
+      'the recorded beacons equal the served ones of the beacons fired, as a multiset',
+      () {
+    // Served impression and click, but the impression was sent twice.
+    for (final everyBeaconCarriesPair in [true, false]) {
+      expect(
+          latencyPairFailures(
+            served: [
+              [impression, click]
+            ],
+            recorded: [
+              [pair(impression, '3', id1), pair(impression, '3', id1)]
+            ],
+            everyBeaconCarriesPair: everyBeaconCarriesPair,
+          ),
+          isNotEmpty,
+          reason: 'everyBeaconCarriesPair: $everyBeaconCarriesPair');
+    }
+    // Order does not matter.
+    expect(
+        check([
+          [pair(click, '3', id1), pair(impression, '3', id1)]
+        ]),
+        isEmpty);
+  });
+
   test('a response without a beacon fails', () {
     expect(check([[]]), isNotEmpty);
   });
@@ -142,6 +189,30 @@ void main() {
 
     test('the LT1 block is executable', () {
       expect(latencyPairShapeProblems(block()), isEmpty);
+    });
+
+    test('an expect value that is not a boolean fails; false is allowed', () {
+      expect(
+          latencyPairShapeProblems({
+            ...block(),
+            'expect': {'everyBeaconCarriesPair': 'true'}
+          }),
+          isNotEmpty);
+      expect(
+          latencyPairShapeProblems({
+            ...block(),
+            'expect': {'everyBeaconCarriesPair': 1}
+          }),
+          isNotEmpty);
+      expect(
+          latencyPairShapeProblems({
+            ...block(),
+            'expect': {
+              'everyBeaconCarriesPair': true,
+              'samePairWithinResponse': false
+            }
+          }),
+          isEmpty);
     });
 
     test('an unknown key fails, in the block, in expect and in fire', () {

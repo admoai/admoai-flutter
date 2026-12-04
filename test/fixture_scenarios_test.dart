@@ -174,7 +174,7 @@ Future<void> _runSlideTracking(String id, _Json wire, _Json block) async {
     if (url == null) {
       fail('$id: beacon $beacon names no tracker of the creative');
     }
-    firstParty.add(url);
+    firstParty.add(withoutTimingValues(url));
   }
   final thirdParty = <String>[];
   for (final trackerId in _strings(expected['thirdPartyBeacons'])) {

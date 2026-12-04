@@ -8,7 +8,9 @@ const timingValueNames = {
   'sdk_form_load_latency_ms',
 };
 
-/// `url` without the timing values, every other character kept as it was sent.
+/// `url` without the timing values, every other character kept as it was sent. Empty query
+/// segments go too, so a served `?e=abc&` and the `?e=abc&<pair>` the SDK sent for it both
+/// read `?e=abc`: compare `withoutTimingValues(recorded)` with `withoutTimingValues(served)`.
 String withoutTimingValues(String url) {
   final queryStart = url.indexOf('?');
   if (queryStart < 0) return url;
@@ -17,7 +19,8 @@ String withoutTimingValues(String url) {
   final kept = url
       .substring(queryStart + 1, end)
       .split('&')
-      .where((pair) => !timingValueNames.contains(pair.split('=').first))
+      .where((pair) =>
+          pair.isNotEmpty && !timingValueNames.contains(pair.split('=').first))
       .join('&');
   final base = url.substring(0, queryStart);
   final fragment = url.substring(end);

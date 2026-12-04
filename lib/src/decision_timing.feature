@@ -61,6 +61,13 @@ Feature: The SDK times each decision request and tells the engine on the answer'
     And the normal creative's events carry the pair
 
   # BR-4
+  Scenario: a malformed pin next to a valid one skips only itself
+    Given a creative with one pin whose distance cannot be read and a valid pin beside it
+    When the app requests ads
+    And the app fires the valid pin's view address by itself
+    Then that beacon carries the pair
+
+  # BR-4
   Scenario: every read of the matched points carries the pair
     Given a served Sponsored Pin creative
     When the app reads its matched points twice and edits a point's name in the raw contents

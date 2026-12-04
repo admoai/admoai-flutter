@@ -1040,7 +1040,7 @@ void trackingGroup() {
       check(fired.length == 2, 'both fires reached the transport');
       // The SDK adds its timing values after the served query; everything the
       // engine returned is kept byte for byte.
-      check(withoutTimingValues(fired[0]) == impression,
+      check(withoutTimingValues(fired[0]) == withoutTimingValues(impression),
           'the URL was fired byte-identical to what the engine returned');
       check(fired[0] == fired[1], 'the retry re-fired the identical string');
       // Fire-and-forget: locally the engine mints https:// URLs while serving
@@ -1328,7 +1328,9 @@ void completionGroup() {
       final fired =
           driver.client.sent.where((u) => u.contains('/v1/tracking')).toList();
       check(fired.length == 1, 'fireCompletion dispatched exactly one request');
-      check(withoutTimingValues(fired.single) == completionUrl,
+      check(
+          withoutTimingValues(fired.single) ==
+              withoutTimingValues(completionUrl!),
           'it fired the server-provided URL verbatim');
       notes.add('beacon "$cptCustomEventKey" exposed and fired verbatim');
     });
