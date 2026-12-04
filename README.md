@@ -238,9 +238,11 @@ and `creative.metadata?.skipOffsetSeconds` (`int?`) directly.
 
 **The SDK never fires anything automatically, except the Lead Generation form's own events**
 (see [Lead Generation forms](#lead-generation-forms)). You call a `fire*` method when the
-event happens in your UI. Each one fires the exact URL the server returned,
-verbatim — never parse, rebuild, or append to a tracking URL; the identity is
-inside the opaque `?e=` token.
+event happens in your UI. Each one fires the URL the server returned — never
+parse, rebuild, or append to a tracking URL; the identity is inside the opaque
+`?e=` token. The SDK adds optional timing values of its own to Admoai tracking
+events; you do not need to do anything. It fires the URL as returned, plus those
+timing values.
 
 All `fire*` methods are **fire-and-forget**: they return `void`, dispatch on the
 SDK's own scope, and never throw into the caller. Network failures are logged, not

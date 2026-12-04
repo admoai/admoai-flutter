@@ -1,3 +1,9 @@
+## Unreleased
+
+### Added
+
+- The SDK adds optional timing values of its own to Admoai tracking events; you do not need to do anything.
+
 ## 0.9.0
 
 ### Added
