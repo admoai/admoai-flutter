@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../decision_timing.dart' show copyDecisionTiming;
 import 'decision_request.dart' show JourneyOpt;
 import 'interactive_experience.dart';
 
@@ -719,11 +720,14 @@ class MatchedPointTracking {
   static MatchedPointTracking? tryFromJson(dynamic json) {
     final map = _asMap(json);
     if (map == null) return null;
-    return MatchedPointTracking(
+    final tracking = MatchedPointTracking(
       views: _list(map['views']),
       taps: _list(map['taps']),
       clicks: _list(map['clicks']),
     );
+    // The SDK's internal pair for the answer, if it stamped this map.
+    copyDecisionTiming(map, tracking);
+    return tracking;
   }
 }
 
