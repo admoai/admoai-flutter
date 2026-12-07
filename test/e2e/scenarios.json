@@ -2703,6 +2703,58 @@
       }
     },
     {
+      "id": "AS22",
+      "title": "a documented spelling of a Standard value (\"non-binary\" for gender) is accepted on version 2025-11-01 and the targeted Ad serves",
+      "request": {
+        "apiVersion": "2025-11-01",
+        "placements": [
+          {
+            "key": "sdk_e2e_audience"
+          }
+        ],
+        "custom": [
+          {
+            "key": "age_group",
+            "value": "25_34"
+          },
+          {
+            "key": "gender",
+            "value": "non-binary"
+          }
+        ]
+      },
+      "expect": {
+        "outcome": "served",
+        "decisions": 1
+      }
+    },
+    {
+      "id": "AS23",
+      "title": "a documented spelling of a Standard value (\"non-binary\" for gender) is accepted with no version header and the targeted Ad serves",
+      "request": {
+        "apiVersion": "none",
+        "placements": [
+          {
+            "key": "sdk_e2e_audience"
+          }
+        ],
+        "custom": [
+          {
+            "key": "age_group",
+            "value": "25_34"
+          },
+          {
+            "key": "gender",
+            "value": "non-binary"
+          }
+        ]
+      },
+      "expect": {
+        "outcome": "served",
+        "decisions": 1
+      }
+    },
+    {
       "id": "IE1",
       "title": "an app that declares Lead Generation support with prefill keys still gets its normal ad",
       "request": {
