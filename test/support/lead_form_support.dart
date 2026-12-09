@@ -4,7 +4,7 @@ import 'dart:io';
 
 import 'package:admoai/admoai.dart';
 import 'package:admoai/src/interactive/lead_form_controller.dart'
-    show buildLeadFormController, leadFormSurfaceId;
+    show buildFormController, buildLeadFormController, leadFormSurfaceId;
 import 'package:admoai/src/interactive/bridge_protocol.dart'
     show BridgeContract;
 import 'package:admoai/src/interactive/lead_form_registry.dart';
@@ -203,8 +203,12 @@ class FakePage {
 
 /// A controller, its fake surface and host, and the page's side of the bridge.
 class FakeRig extends FakePage {
+  /// [descriptor] is a [LeadGenerationExperience] (built through the lead
+  /// builder, with [NoPrefill] when no [provider] is given) or a
+  /// [FormExperience] (built through the general builder, with [provider] as
+  /// given: null for a survey).
   FakeRig(
-    LeadGenerationExperience descriptor,
+    Object descriptor,
     Map<String, Map<String, dynamic>> fixtures,
     DateTime now, {
     LeadFormPresentation presentation = LeadFormPresentation.inline,
@@ -216,22 +220,39 @@ class FakeRig extends FakePage {
     LeadFormRegistry? registry,
     BridgeContract? contract,
   }) : super(fixtures, FakeSurface()) {
-    controller = buildLeadFormController(
-      descriptor: descriptor,
-      presentation: presentation,
-      host: host,
-      surface: surface,
-      clock: clock ?? () => now,
-      monotonic: monotonic,
-      foreground: foreground ?? ValueNotifier<bool>(true),
-      deadlineClock: () => timers.now,
-      log: logs.add,
-      valueProvider: provider ?? NoPrefill(),
-      fireTracking: fireTracking ?? fired.add,
-      registry: registry,
-      contract: contract,
-      timer: timers.create,
-    );
+    controller = descriptor is FormExperience
+        ? buildFormController(
+            descriptor: descriptor,
+            presentation: presentation,
+            host: host,
+            surface: surface,
+            clock: clock ?? () => now,
+            monotonic: monotonic,
+            foreground: foreground ?? ValueNotifier<bool>(true),
+            deadlineClock: () => timers.now,
+            log: logs.add,
+            valueProvider: provider,
+            fireTracking: fireTracking ?? fired.add,
+            registry: registry,
+            contract: contract,
+            timer: timers.create,
+          )
+        : buildLeadFormController(
+            descriptor: descriptor as LeadGenerationExperience,
+            presentation: presentation,
+            host: host,
+            surface: surface,
+            clock: clock ?? () => now,
+            monotonic: monotonic,
+            foreground: foreground ?? ValueNotifier<bool>(true),
+            deadlineClock: () => timers.now,
+            log: logs.add,
+            valueProvider: provider ?? NoPrefill(),
+            fireTracking: fireTracking ?? fired.add,
+            registry: registry,
+            contract: contract,
+            timer: timers.create,
+          );
     registry?.register(controller);
   }
 

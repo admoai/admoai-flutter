@@ -79,6 +79,16 @@ class LeadFormRegistry {
   }
 
   /// Forgets every controller without disposing them.
+  /// Disposes the registered controllers [test] selects, leaving the others.
+  void disposeWhere(bool Function(LeadFormController) test) {
+    final chosen = _live().where(test).toList();
+    _controllers.removeWhere((r) => chosen.any((c) => identical(r.target, c)));
+    _waiting.removeWhere((r) => chosen.any((c) => identical(r.target, c)));
+    for (final c in chosen) {
+      c.dispose().catchError((Object _) {});
+    }
+  }
+
   void clear() {
     _controllers.clear();
     _waiting.clear();

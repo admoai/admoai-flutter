@@ -108,7 +108,8 @@ class Creative {
   /// The form this creative opens (a Lead Generation form or a Preference
   /// Collector survey), or `null` for an ordinary creative, an unknown type or
   /// a malformed descriptor. A survey appears only here: [interactiveExperience]
-  /// reads it as [UnsupportedInteractiveExperience].
+  /// reads it as [UnsupportedInteractiveExperience]. Open it with
+  /// `AdMoai.createFormController`.
   final FormExperience? formExperience;
 
   Creative({
