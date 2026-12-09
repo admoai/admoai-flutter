@@ -39,6 +39,11 @@ Feature: Lead Generation opt-in and interactive experience descriptor
     When it turns Lead Generation off
     Then the SDK reports it enabled before and disabled after
 
+  Scenario: The opt-in reads as on right after enabling, while the device check is pending
+    Given an app on a device whose secure form view check has not answered yet
+    When it opts in and reads whether Lead Generation is enabled
+    Then the SDK reports it enabled, and disabled once the check answers that the device cannot host it
+
   Scenario: The opt-in reads as off on a device that cannot host the form
     Given an app that hosts the form on a device without a secure form view
     When the app reads whether Lead Generation is enabled

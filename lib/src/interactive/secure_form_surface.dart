@@ -114,6 +114,10 @@ abstract class LeadFormSurface {
   /// The cached answer of [isSupported]: `false` until it has completed.
   static bool get isSupportedCached => _supportedKnown && _supportedValue;
 
+  /// Whether [isSupported] has answered that this device cannot host the form.
+  /// `false` while the answer is pending.
+  static bool get isKnownUnsupported => _supportedKnown && !_supportedValue;
+
   static Future<bool> _check() async {
     var answer = false;
     try {
