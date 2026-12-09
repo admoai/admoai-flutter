@@ -203,12 +203,29 @@ void main() {
       () async {
     final t = build(surveys: true, apiVersion: null);
     await t.sdk.requestAds(request(t.sdk));
+    await t.sdk.requestAds(request(t.sdk));
     final warnings = t.logs
         .where((r) =>
             r.level == Level.WARNING &&
             r.message.contains('surveys are served only on 2025-11-01'))
         .length;
     expect(warnings, 1);
+  });
+
+  scenario(
+      'An app with lead forms and surveys and no API version is told about both',
+      () async {
+    final t =
+        build(provider: _Provider(const {}), surveys: true, apiVersion: null);
+    await t.sdk.requestAds(request(t.sdk));
+    final warnings =
+        t.logs.where((r) => r.level == Level.WARNING).map((r) => r.message);
+    expect(
+        warnings.where((m) => m.contains('Lead Generation ads')), hasLength(1));
+    expect(
+        warnings
+            .where((m) => m.contains('surveys are served only on 2025-11-01')),
+        hasLength(1));
   });
 
   scenario(

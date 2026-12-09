@@ -43,8 +43,13 @@ Feature: Declaring surveys and reading the form a creative opens
 
   Scenario: An app that declared surveys without an API version is told surveys need 2025-11-01
     Given an app that has declared surveys and sets no API version
-    When the app requests ads
+    When the app requests ads twice
     Then the SDK warns once that surveys are served only on 2025-11-01
+
+  Scenario: An app with lead forms and surveys and no API version is told about both
+    Given an app that hosts lead forms, has declared surveys and sets no API version
+    When the app requests ads
+    Then the SDK gives the lead-form warning and the survey warning
 
   Scenario: A survey creative reads as unsupported through the existing experience API
     Given a response with a survey creative

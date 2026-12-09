@@ -501,6 +501,9 @@ class AdMoai {
 
   bool _preferenceCollectorEnabled = false;
 
+  /// The survey API-version warning is said once per instance.
+  bool _surveyApiVersionWarned = false;
+
   /// Declares that the app shows Preference Collector surveys. Until it is
   /// called, requests say the app opens lead forms only (or nothing, without
   /// [enableInteractiveExperiences]) and the engine never sends a survey. It
@@ -643,17 +646,20 @@ class AdMoai {
   /// [SDKConfig.apiVersion] the engine ignores the opt-in. Warn during
   /// integration.
   void _warnIfInteractiveExperienceWithoutApiVersion() {
-    if ((_leadFormValueProvider == null && !_preferenceCollectorEnabled) ||
-        config.apiVersion != null) {
-      return;
+    if (config.apiVersion != null) return;
+    if (_leadFormValueProvider != null) {
+      config.logger.warning(
+        'Interactive experiences enabled but apiVersion is null; Lead '
+        'Generation ads are served only on 2025-11-01 or later.',
+      );
     }
-    config.logger.warning(
-      _leadFormValueProvider != null
-          ? 'Interactive experiences enabled but apiVersion is null; Lead '
-              'Generation ads are served only on 2025-11-01 or later.'
-          : 'Preference Collector enabled but apiVersion is null; surveys are '
-              'served only on 2025-11-01.',
-    );
+    if (_preferenceCollectorEnabled && !_surveyApiVersionWarned) {
+      _surveyApiVersionWarned = true;
+      config.logger.warning(
+        'Preference Collector enabled but apiVersion is null; surveys are '
+        'served only on 2025-11-01.',
+      );
+    }
   }
 
   // Tracking
