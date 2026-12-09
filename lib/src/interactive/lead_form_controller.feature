@@ -379,9 +379,9 @@ Feature: An app prepares and opens a Lead Generation form through one controller
     Then neither is submitted and both are still submitting
 
   Scenario: each step reached is reported once with the URL its step event carried
-    Given a visible survey whose page sent the URL of its first step
+    Given a visible survey whose page sent the URL of its first step, then that step again with another URL
     When the page reports the first step reached, twice
-    Then that URL is fired once, with no step added to it
+    Then the first URL is fired once, with no step added to it, and the repeated step's URL never
 
   Scenario: a step the SDK has no URL for is dropped, never fatal
     Given a visible survey whose page sent the URL of its first step

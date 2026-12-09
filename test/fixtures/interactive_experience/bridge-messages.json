@@ -186,10 +186,9 @@
         "formType": {
           "type": "string",
           "enum": [
-            "lead_generation",
             "preference_collector"
           ],
-          "description": "The experience type of the form instance. Absent means lead_generation. A preference_collector instance exchanges no prefill and no prefill_applied: the app sends became_visible after activated."
+          "description": "Sent only by a survey, always \"preference_collector\". A Lead Form page never sends formType: absent means lead_generation, and released SDKs refuse a property they do not know. A survey instance exchanges no prefill and no prefill_applied: the app sends became_visible after activated."
         }
       }
     },

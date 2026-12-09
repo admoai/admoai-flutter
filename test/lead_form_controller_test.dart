@@ -1844,8 +1844,15 @@ void main() {
       () async {
     final r = await surveyVisible();
     r.say('step_event');
+    // A repeated step is dropped: the first URL stays.
+    r.say('step_event', {
+      'stepId': step1,
+      'url': 'https://api.tenant.example.invalid/v1/tracking/events?t=REPEAT',
+    });
     r.say('event', {'name': 'form_stage_reach', 'stepId': step1});
     r.say('event', {'name': 'form_stage_reach', 'stepId': step1});
+    expect(r.fired.where((u) => u.contains('t=REPEAT')), isEmpty);
+    expect(r.state, isA<LeadFormVisible>());
     final fired = r.fired.where((u) => u.contains('FORM_STAGE_REACH'));
     expect(fired, hasLength(1));
     // The SDK adds its own timing values, never the step.
