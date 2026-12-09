@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../decision_timing.dart' show copyDecisionTiming;
 import 'decision_request.dart' show JourneyOpt;
 import 'interactive_experience.dart';
+import 'form_experience.dart';
 
 typedef DecisionResponse = List<Decision>;
 
@@ -104,6 +105,13 @@ class Creative {
   /// `null` for an ordinary creative. Per creative: one response can mix both.
   final InteractiveExperience? interactiveExperience;
 
+  /// The form this creative opens (a Lead Generation form or a Preference
+  /// Collector survey), or `null` for an ordinary creative, an unknown type or
+  /// a malformed descriptor. A survey appears only here: [interactiveExperience]
+  /// reads it as [UnsupportedInteractiveExperience]. Open it with
+  /// `Admoai.createFormController`.
+  final FormExperience? formExperience;
+
   Creative({
     required this.contents,
     this.metadata,
@@ -116,6 +124,7 @@ class Creative {
     this.journey,
     this.slides = const <Slide>[],
     this.interactiveExperience,
+    this.formExperience,
   });
 
   /// Tolerant Reader parse: never throws. Missing/retyped required blocks fall
@@ -157,6 +166,7 @@ class Creative {
       slides: _slidesFrom(rawContents),
       interactiveExperience:
           InteractiveExperience.tryFromJson(json['interactiveExperience']),
+      formExperience: FormExperience.tryFromJson(json['interactiveExperience']),
     );
   }
 
