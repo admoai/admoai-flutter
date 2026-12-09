@@ -2172,6 +2172,8 @@ Lead Generation opt-in: declare either, or both.
 
 - `sdk.preferenceCollectorEnabled` reads it back. It is `false` on a device that cannot host the form.
 - `sdk.disablePreferenceCollector()` withdraws it and closes every open survey. Lead Generation forms stay open.
+- `sdk.disableInteractiveExperiences()`, the Lead Generation opt-out, closes Lead Generation forms only. Surveys stay open.
+- A change of signed-in user (`setUserConfig` with another id), or `sdk.disposeAllLeadForms()` on sign-out, closes forms of both types, so no one sees another person's saved answers.
 - **Without the declaration, this app is never served a survey** and never opens one; the placement's other ads serve as usual.
 - Updating the SDK alone never declares surveys.
 
