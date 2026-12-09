@@ -4,6 +4,7 @@
 /// [UnsupportedInteractiveExperience].
 library;
 
+import '../decision_timing.dart' show copyDecisionTiming;
 import '../interactive/bridge_protocol.dart' show BridgeContract;
 import 'interactive_experience.dart';
 
@@ -148,3 +149,13 @@ final class FormExperience {
 ({Uri launchUrl, String preparationToken}) formExperienceLaunch(
         FormExperience form) =>
     (launchUrl: form._launchUrl, preparationToken: form._preparationToken);
+
+/// SDK-internal: the general view of [lead], carrying the same deadline and
+/// decision timing bookkeeping, so a lead form opened through the general entry
+/// point expires and reports exactly as one opened through the lead API.
+FormExperience formExperienceOfLeadGeneration(LeadGenerationExperience lead) {
+  final form = FormExperience._fromLeadGeneration(lead);
+  copyFormDeadline(lead, form);
+  copyDecisionTiming(lead, form);
+  return form;
+}

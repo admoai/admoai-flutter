@@ -44,6 +44,7 @@ AdMoai.clearDeviceConfig  method() -> void
 AdMoai.clearSessionId  method() -> void
 AdMoai.clearUserConfig  method() -> void
 AdMoai.config  field: SDKConfig (read)
+AdMoai.createFormController  method(Creative creative, {required LeadFormPresentation presentation, required LeadFormHost host}) -> LeadFormController?
 AdMoai.createLeadFormController  method(Creative creative, {required LeadFormPresentation presentation, required LeadFormHost host}) -> LeadFormController?
 AdMoai.createRequestBuilder  method() -> DecisionRequestBuilder
 AdMoai.deviceConfig  field: DeviceConfig (read/write)
@@ -482,6 +483,7 @@ LeadFormSubmitted  type : LeadFormState
 LeadFormSubmitted.hashCode  field: int (read)
 LeadFormSubmitted.leadId  field: String (read)
 LeadFormSubmitted.new  constructor(String leadId, DateTime submittedAt)
+LeadFormSubmitted.responseId  field: String (read)
 LeadFormSubmitted.submittedAt  field: DateTime (read)
 LeadFormSubmitting  type : LeadFormState
 LeadFormSubmitting.new  constructor()

@@ -67,6 +67,11 @@ final class LeadFormSubmitted extends LeadFormState {
   final String leadId;
   final DateTime submittedAt;
 
+  /// The receipt of the stored response, for any kind of form: the lead's id
+  /// for a lead form, the survey response's id for a survey. An opaque id,
+  /// never answers.
+  String get responseId => leadId;
+
   @override
   bool operator ==(Object other) =>
       other is LeadFormSubmitted &&

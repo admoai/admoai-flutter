@@ -150,6 +150,10 @@ void stampDecisionTiming(List<Decision> decisions, DecisionTiming timing) {
       final experience = creative.interactiveExperience;
       if (experience is LeadGenerationExperience) _timings[experience] = timing;
     });
+    _safely(() {
+      final form = creative.formExperience;
+      if (form != null) _timings[form] = timing;
+    });
   }
 }
 

@@ -11,6 +11,7 @@ import 'lead_form_presentation.dart';
 import 'lead_form_foreground.dart';
 import 'lead_form_host.dart';
 import 'lead_form_prefill.dart';
+import '../models/form_experience.dart';
 import 'lead_form_registry.dart';
 import 'lead_form_state.dart';
 import 'secure_form_surface.dart';
@@ -38,7 +39,7 @@ import 'secure_form_surface.dart';
 /// those events.
 class LeadFormController {
   LeadFormController._({
-    required LeadGenerationExperience descriptor,
+    required FormExperience descriptor,
     required this.presentation,
     required LeadFormHost host,
     required LeadFormSurface surface,
@@ -49,7 +50,7 @@ class LeadFormController {
     required String channel,
     required void Function(String) log,
     required void Function(String) warn,
-    required LeadFormValueProvider valueProvider,
+    required LeadFormValueProvider? valueProvider,
     required void Function(String) fireTracking,
     required LeadFormRegistry? registry,
     required BridgeContract contract,
@@ -66,11 +67,11 @@ class LeadFormController {
         _monotonic = monotonic,
         _foreground = foreground,
         _deadlineClock = deadlineClock,
-        _deadlineStamp = leadGenerationDeadline(descriptor),
+        _deadlineStamp = formDeadline(descriptor),
         _channel = channel,
         _log = log,
         _warn = warn,
-        _launch = leadGenerationLaunch(descriptor),
+        _launch = formExperienceLaunch(descriptor),
         _id = 'lead_form_${_nextId++}',
         _session = BridgeSession(
             instanceId: descriptor.formInstanceId,
@@ -79,7 +80,7 @@ class LeadFormController {
 
   static int _nextId = 0;
 
-  final LeadGenerationExperience _descriptor;
+  final FormExperience _descriptor;
   final LeadFormHost _host;
   final LeadFormSurface _surface;
   final DateTime Function() _clock;
@@ -104,7 +105,9 @@ class LeadFormController {
   /// event from a page a retry replaced never reaches the new one.
   String get _surfaceId => '${_id}_$_surfaceGeneration';
   BridgeSession _session;
-  final LeadFormValueProvider _valueProvider;
+
+  /// Null for a form that asks the app for no values (a survey).
+  final LeadFormValueProvider? _valueProvider;
   final void Function(String) _fireTracking;
   final LeadFormRegistry? _registry;
   final BridgeContract _contract;
@@ -829,7 +832,8 @@ class LeadFormController {
     _endLookup();
     final id = _lookupId;
     _prefillDone = false;
-    if (_requested.isEmpty) {
+    final provider = _valueProvider;
+    if (_requested.isEmpty || provider == null) {
       _finishPrefill(id, null);
       return;
     }
@@ -838,7 +842,7 @@ class LeadFormController {
       () => _finishPrefill(id, null),
     );
     try {
-      _valueProvider.lookUpValues(Set.unmodifiable(_requested)).then(
+      provider.lookUpValues(Set.unmodifiable(_requested)).then(
         (Map<StandardAttributeKey, String>? values) =>
             _finishPrefill(id, values),
         onError: (Object e) {
@@ -1017,8 +1021,8 @@ Duration _elapsedSinceStart() => _sinceStart.elapsed;
 /// before it fails retryably (the same bound as the iOS and Android SDKs).
 const int visibleTimeoutMs = 30000;
 
-/// SDK-internal: builds a controller over [surface]. Not part of the public API
-/// (hidden from the package export).
+/// SDK-internal: builds a controller over [surface] for a Lead Generation
+/// descriptor. Not part of the public API (hidden from the package export).
 LeadFormController buildLeadFormController({
   required LeadGenerationExperience descriptor,
   required LeadFormPresentation presentation,
@@ -1032,6 +1036,46 @@ LeadFormController buildLeadFormController({
   void Function(String)? log,
   void Function(String)? warn,
   required LeadFormValueProvider valueProvider,
+  void Function(String)? fireTracking,
+  LeadFormRegistry? registry,
+  BridgeContract? contract,
+  Timer Function(Duration, void Function())? timer,
+}) =>
+    buildFormController(
+      descriptor: formExperienceOfLeadGeneration(descriptor),
+      presentation: presentation,
+      host: host,
+      surface: surface,
+      clock: clock,
+      monotonic: monotonic,
+      foreground: foreground,
+      deadlineClock: deadlineClock,
+      channel: channel,
+      log: log,
+      warn: warn,
+      valueProvider: valueProvider,
+      fireTracking: fireTracking,
+      registry: registry,
+      contract: contract,
+      timer: timer,
+    );
+
+/// SDK-internal: builds a controller over [surface] for any form the SDK can
+/// open. [valueProvider] is null for a form that asks the app for no values (a
+/// survey). Not part of the public API (hidden from the package export).
+LeadFormController buildFormController({
+  required FormExperience descriptor,
+  required LeadFormPresentation presentation,
+  required LeadFormHost host,
+  LeadFormSurface? surface,
+  DateTime Function()? clock,
+  Duration? Function()? monotonic,
+  ValueListenable<bool>? foreground,
+  Duration Function()? deadlineClock,
+  String? channel,
+  void Function(String)? log,
+  void Function(String)? warn,
+  LeadFormValueProvider? valueProvider,
   void Function(String)? fireTracking,
   LeadFormRegistry? registry,
   BridgeContract? contract,
@@ -1055,6 +1099,10 @@ LeadFormController buildLeadFormController({
       contract: contract ?? BridgeContract.shipped,
       timer: timer ?? Timer.new,
     );
+
+/// SDK-internal: the kind of form [controller] opens.
+FormExperienceType formControllerType(LeadFormController controller) =>
+    controller._descriptor.type;
 
 /// Destroys the native view of a controller the app dropped without disposing
 /// it, so a forgotten form never keeps a web view alive.

@@ -223,13 +223,22 @@ Duration? leadGenerationMonotonicNow() => bootClockNow();
 /// (a device clock set back cannot keep it alive) or the device clock corrected
 /// by the server offset (which keeps counting while the device sleeps).
 void stampLeadGenerationDeadline(LeadGenerationExperience experience,
+        {required DateTime serverDate,
+        required DateTime deviceNow,
+        required Duration? receivedAt}) =>
+    stampFormDeadline(experience, experience.expiresAt,
+        serverDate: serverDate, deviceNow: deviceNow, receivedAt: receivedAt);
+
+/// SDK-internal: [stampLeadGenerationDeadline] for any descriptor ([carrier])
+/// that expires at [expiresAt], such as a `FormExperience`.
+void stampFormDeadline(Object carrier, DateTime expiresAt,
     {required DateTime serverDate,
     required DateTime deviceNow,
     required Duration? receivedAt}) {
-  _deadlines[experience] = (
+  _deadlines[carrier] = (
     monotonic: receivedAt == null
         ? null
-        : receivedAt + experience.expiresAt.difference(serverDate.toUtc()),
+        : receivedAt + expiresAt.difference(serverDate.toUtc()),
     serverOffset: serverDate.toUtc().difference(deviceNow.toUtc()),
   );
 }
@@ -239,6 +248,15 @@ void stampLeadGenerationDeadline(LeadGenerationExperience experience,
 LeadGenerationDeadline? leadGenerationDeadline(
         LeadGenerationExperience experience) =>
     _deadlines[experience];
+
+/// SDK-internal: the deadline stamped on [carrier], or null.
+LeadGenerationDeadline? formDeadline(Object carrier) => _deadlines[carrier];
+
+/// SDK-internal: puts the deadline stamped on [from] on [to] as well.
+void copyFormDeadline(Object from, Object to) {
+  final stamp = _deadlines[from];
+  if (stamp != null) _deadlines[to] = stamp;
+}
 
 /// SDK-internal: the launch URL and preparation token of [experience]. Not part
 /// of the public API (hidden from the package export).

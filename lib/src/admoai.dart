@@ -14,6 +14,7 @@ import 'models/decision_response.dart';
 import 'models/decision_request_builder.dart';
 import 'interactive/lead_form_presentation.dart';
 import 'interactive/lead_form_beacon.dart';
+import 'interactive/form_controller.dart';
 import 'interactive/lead_form_controller.dart';
 import 'interactive/lead_form_foreground.dart';
 import 'interactive/lead_form_host.dart';
@@ -375,6 +376,13 @@ class AdMoai {
               deviceNow: deviceNow,
               receivedAt: receivedAt);
         }
+        final form = creative.formExperience;
+        if (form != null) {
+          stampFormDeadline(form, form.expiresAt,
+              serverDate: serverDate,
+              deviceNow: deviceNow,
+              receivedAt: receivedAt);
+        }
       }
     }
   }
@@ -478,7 +486,7 @@ class AdMoai {
     _leadFormValueProvider = provider;
     // Forms opened with another provider must not outlive it.
     if (previous != null && !identical(previous, provider)) {
-      disposeAllLeadForms();
+      _disposeForms(FormExperienceType.leadGeneration);
     }
     // Warm the device check, so the first request already knows the answer.
     unawaited(_awaitSurfaceCheck());
@@ -491,12 +499,13 @@ class AdMoai {
   /// and the device can host the form.
   bool get interactiveExperiencesEnabled => _leadFormValueProvider != null;
 
-  /// The next request carries no `interactiveExperience`.
+  /// The next request carries no `interactiveExperience` (or, with surveys
+  /// declared, lists surveys alone).
   ///
-  /// Every Lead Generation form is disposed.
+  /// Every Lead Generation form is disposed; surveys are not.
   void disableInteractiveExperiences() {
     _leadFormValueProvider = null;
-    disposeAllLeadForms();
+    _disposeForms(FormExperienceType.leadGeneration);
   }
 
   bool _preferenceCollectorEnabled = false;
@@ -519,9 +528,11 @@ class AdMoai {
   }
 
   /// Withdraws [enablePreferenceCollector]: the next request no longer lists
-  /// surveys. Lead forms are unaffected.
+  /// surveys, and every survey this instance handed out is disposed. Lead forms
+  /// are unaffected.
   void disablePreferenceCollector() {
     _preferenceCollectorEnabled = false;
+    _disposeForms(FormExperienceType.preferenceCollector);
   }
 
   /// Whether the app declared surveys with [enablePreferenceCollector] and has
@@ -538,6 +549,9 @@ class AdMoai {
   /// out. Apps that do not use [UserConfig] call it on sign-out and account
   /// switch, so one person's form never outlives them.
   void disposeAllLeadForms() => _leadForms.disposeAll();
+
+  void _disposeForms(FormExperienceType type) =>
+      _leadForms.disposeWhere((c) => identical(formControllerType(c), type));
 
   static bool Function() _secureSurfaceAvailable = _deviceHostsSecureSurface;
 
@@ -602,6 +616,61 @@ class AdMoai {
       // Never into the app: a form that cannot be built is not offered.
       config.logger.warning(
         'Lead form controller not created (${e.runtimeType}); '
+        'render the creative as an ordinary ad',
+      );
+      return null;
+    }
+  }
+
+  /// Creates the controller that prepares and opens the form of [creative]
+  /// (its [Creative.formExperience]: a Lead Generation form or a Preference
+  /// Collector survey), shown as [presentation] and reporting to [host]. It is
+  /// the same [LeadFormController] the lead API returns, with the same states,
+  /// methods and callbacks.
+  ///
+  /// Returns `null`, and logs why, when the creative has no form this SDK can
+  /// open, when the app has not declared that kind of form (a lead form needs
+  /// [enableInteractiveExperiences], a survey [enablePreferenceCollector]), or
+  /// when the device has no secure form view: render that creative as an
+  /// ordinary ad, or not at all. A survey asks the app for no values.
+  ///
+  /// Call it once per served creative and dispose the controller when its form
+  /// goes away.
+  LeadFormController? createFormController(
+    Creative creative, {
+    required LeadFormPresentation presentation,
+    required LeadFormHost host,
+  }) {
+    final form = creative.formExperience;
+    final refusal = formControllerRefusal(
+      form: form,
+      leadFormsDeclared: _leadFormValueProvider != null,
+      surveysDeclared: _preferenceCollectorEnabled,
+      canHost: _canHostInteractiveExperience,
+    );
+    if (refusal != null || form == null) {
+      config.logger.fine('No form controller: ${refusal?.reason}');
+      return null;
+    }
+    final isLead = identical(form.type, FormExperienceType.leadGeneration);
+    try {
+      final controller = buildFormController(
+        descriptor: form,
+        presentation: presentation,
+        host: host,
+        log: config.logger.fine,
+        warn: config.logger.warning,
+        valueProvider: isLead ? _leadFormValueProvider : null,
+        fireTracking: _fireFormEvent,
+        registry: _leadForms,
+        surface: leadFormSurfaceFactoryForTesting?.call(),
+      );
+      _leadForms.register(controller);
+      return controller;
+    } catch (e) {
+      // Never into the app: a form that cannot be built is not offered.
+      config.logger.warning(
+        'Form controller not created (${e.runtimeType}); '
         'render the creative as an ordinary ad',
       );
       return null;
