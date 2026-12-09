@@ -124,7 +124,6 @@ cp "$root/tool/host_app/RunnerTests.swift" ios/RunnerTests/RunnerTests.swift
 # targets 13 (the plugin itself needs 14): raise the app, its Flutter framework and every pod
 # to 15, so a local simulator build works without hand edits. A Flutter that builds with
 # Swift Package Manager (CI's) still reads the project's target.
-cp "$root/tool/host_app/Podfile" ios/Podfile
 sed -e 's/IPHONEOS_DEPLOYMENT_TARGET = 1[0-4]\.0;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/' \
   ios/Runner.xcodeproj/project.pbxproj >ios/project.pbxproj.new
 mv ios/project.pbxproj.new ios/Runner.xcodeproj/project.pbxproj
@@ -143,5 +142,20 @@ flutter pub get ||
   fail "flutter pub get failed in $dir" \
     "the host app could not resolve the admoai package at $root" \
     "run 'flutter pub get' in $root first and fix any resolution error it prints"
+
+# A Flutter that builds iOS plugins with CocoaPods (Swift Package Manager off) writes a Podfile
+# targeting iOS 13, which Xcode 26 and later refuse for the pods. Let Flutter generate its iOS
+# configuration, and only if it wrote a Podfile replace it with ours (its template at 15.0).
+# With Swift Package Manager on (CI's Flutter) no Podfile is written and nothing changes: a
+# shipped Podfile there would keep a CocoaPods integration the build then refuses.
+if [[ "$(uname -s)" == Darwin ]]; then
+  flutter build ios --config-only --simulator --no-codesign >/dev/null ||
+    fail "flutter build ios --config-only failed in $dir" \
+      "the iOS project configuration could not be generated" \
+      "run 'flutter build ios --config-only --simulator --no-codesign' in $dir to see the error"
+  if [[ -f ios/Podfile ]]; then
+    cp "$root/tool/host_app/Podfile" ios/Podfile
+  fi
+fi
 
 echo "Host app ready in $dir (admoai from $root)"

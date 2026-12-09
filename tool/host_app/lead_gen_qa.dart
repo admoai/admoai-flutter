@@ -131,6 +131,13 @@ class _LeadGenQaScreenState extends State<LeadGenQaScreen>
   /// Declares (or withdraws) the Lead Generation opt-in with the provider the
   /// switches describe. A new provider closes the forms opened with the old one.
   void _applyOptIn() {
+    _applyLeadOptIn();
+    _applySurveys();
+  }
+
+  /// The Lead Generation opt-in and its prefill. Replacing the provider closes
+  /// open lead forms, so the surveys switch never calls this.
+  void _applyLeadOptIn() {
     if (_optIn) {
       widget.sdk.enableInteractiveExperiences(
         QaPrefillProvider(prefill: _prefill),
@@ -138,6 +145,10 @@ class _LeadGenQaScreenState extends State<LeadGenQaScreen>
     } else {
       widget.sdk.disableInteractiveExperiences();
     }
+  }
+
+  /// The survey declaration only: open lead forms stay open.
+  void _applySurveys() {
     if (_surveys) {
       widget.sdk.enablePreferenceCollector();
     } else {
@@ -205,6 +216,9 @@ class _LeadGenQaScreenState extends State<LeadGenQaScreen>
     if (!mounted) return;
     LeadFormController? controller;
     if (creative != null) controller = _newController(creative);
+    // A form this app cannot open (its type no longer declared, or no secure
+    // view) is never shown or counted: the README's rule.
+    if (controller == null) creative = null;
     if (controller != null) _adopt(controller);
     setState(() {
       _requesting = false;
@@ -378,7 +392,7 @@ class _LeadGenQaScreenState extends State<LeadGenQaScreen>
             value: _optIn,
             onChanged: (value) => setState(() {
               _optIn = value;
-              _applyOptIn();
+              _applyLeadOptIn();
             }),
           ),
           SwitchListTile(
@@ -387,7 +401,7 @@ class _LeadGenQaScreenState extends State<LeadGenQaScreen>
             value: _surveys,
             onChanged: (value) => setState(() {
               _surveys = value;
-              _applyOptIn();
+              _applySurveys();
             }),
           ),
           const SizedBox(height: 8),

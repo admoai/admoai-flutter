@@ -216,7 +216,10 @@ void main() {
   scenario('The opt-in reads as off on a device that cannot host the form',
       () async {
     final t = build(provider: _Provider(const {}), surface: false);
+    // The device check has answered: this device cannot host the form.
+    LeadFormSurface.setSupportedForTesting(false);
     expect(t.sdk.interactiveExperiencesEnabled, isFalse);
+    LeadFormSurface.resetSupportForTesting();
     AdMoai.secureSurfaceAvailableForTesting = () => true;
     expect(t.sdk.interactiveExperiencesEnabled, isTrue);
   });
