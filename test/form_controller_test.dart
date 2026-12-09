@@ -126,6 +126,25 @@ void main() {
   });
 
   scenario(
+      'A lead creative the app built itself opens through the general entry point',
+      () async {
+    final t = build(leadForms: true);
+    final served = creativeWith(leadFormDescriptorJson());
+    final lead = served.interactiveExperience! as LeadGenerationExperience;
+    final creative = Creative(
+        contents: served.contents,
+        advertiser: served.advertiser,
+        tracking: served.tracking,
+        interactiveExperience: lead);
+    expect(creative.formExperience, isNull);
+    final controller = t.sdk.createFormController(creative,
+        presentation: LeadFormPresentation.inline, host: FakeHost());
+    expect(controller, isNotNull);
+    expect(controller!.formInstanceId, lead.formInstanceId);
+    expect(controller.state.value, isA<LeadFormIdle>());
+  });
+
+  scenario(
       'A lead form opens through the general entry point with the lead-form opt-in only',
       () async {
     final t = build(surveys: true);

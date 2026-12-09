@@ -25,6 +25,11 @@ Feature: Opening any form through the general form entry point
     When it asks the general entry point for a lead form creative's controller, then turns lead forms on and asks again
     Then it gets none the first time and an idle controller for that lead form the second time
 
+  Scenario: A lead creative the app built itself opens through the general entry point
+    Given an app that hosts lead forms and builds a creative with only a Lead Generation descriptor
+    When it asks the general entry point for that creative's controller
+    Then it gets an idle controller for that lead form, as the lead-form API gives
+
   Scenario: A device without a secure form view gets no form controller
     Given an app that has declared surveys on a device without a secure form view
     When it asks the general entry point for a survey creative's controller

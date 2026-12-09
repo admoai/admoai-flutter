@@ -641,7 +641,13 @@ class AdMoai {
     required LeadFormPresentation presentation,
     required LeadFormHost host,
   }) {
-    final form = creative.formExperience;
+    // A Creative the app built itself may carry only the lead descriptor: it
+    // opens here as it does through createLeadFormController.
+    final lead = creative.interactiveExperience;
+    final form = creative.formExperience ??
+        (lead is LeadGenerationExperience
+            ? formExperienceOfLeadGeneration(lead)
+            : null);
     final refusal = formControllerRefusal(
       form: form,
       leadFormsDeclared: _leadFormValueProvider != null,
