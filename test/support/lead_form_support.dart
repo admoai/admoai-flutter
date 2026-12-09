@@ -264,14 +264,46 @@ class FakeRig extends FakePage {
 
 const leadFormFixtureDir = 'test/fixtures/interactive_experience';
 
-/// The contract pack's runtime-to-app fixtures, by message type.
+/// The contract pack's runtime-to-app fixtures, by message type: the lead
+/// form's, which are the files named after their type (`activated.json`).
 Map<String, Map<String, dynamic>> leadFormBridgeFixtures() => {
       for (final f in Directory('$leadFormFixtureDir/bridge/runtime-to-app')
           .listSync()
           .whereType<File>())
-        (jsonDecode(f.readAsStringSync()) as Map<String, dynamic>)['type']
-            as String: jsonDecode(f.readAsStringSync()) as Map<String, dynamic>,
+        if (_typeOf(f) case final type?
+            when f.uri.pathSegments.last == '${type.replaceAll('_', '-')}.json')
+          type: jsonDecode(f.readAsStringSync()) as Map<String, dynamic>,
     };
+
+/// The fixtures a survey (Preference Collector) page sends: the lead ones,
+/// with the pack's survey variants (`<type>-preference-collector.json`) in
+/// their place, plus `step_event` and the `form_stage_reach` event as
+/// `event-form-stage-reach`.
+Map<String, Map<String, dynamic>> surveyBridgeFixtures() {
+  final dir = '$leadFormFixtureDir/bridge/runtime-to-app';
+  Map<String, dynamic> read(String name) =>
+      jsonDecode(File('$dir/$name.json').readAsStringSync())
+          as Map<String, dynamic>;
+  return {
+    ...leadFormBridgeFixtures(),
+    'activated': read('activated-preference-collector'),
+    'submitted': read('submitted-preference-collector'),
+    'step_event': read('step-event'),
+    'event-form-stage-reach': read('event-form-stage-reach'),
+  };
+}
+
+String? _typeOf(File f) {
+  final json = jsonDecode(f.readAsStringSync());
+  return json is Map && json['type'] is String ? json['type'] as String : null;
+}
+
+/// The pack's survey descriptor, as a decision response carries it.
+Map<String, dynamic> surveyDescriptorJson() => Map<String,
+    dynamic>.from((jsonDecode(File(
+            '$leadFormFixtureDir/creative-descriptor-preference-collector.json')
+        .readAsStringSync()) as Map<String, dynamic>)['interactiveExperience']
+    as Map);
 
 /// The pack's creative descriptor, as a decision response carries it.
 Map<String, dynamic> leadFormDescriptorJson() => Map<String, dynamic>.from(

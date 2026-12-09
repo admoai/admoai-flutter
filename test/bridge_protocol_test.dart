@@ -569,7 +569,7 @@ void main() {
         File('$dir/standard-fields.json').readAsStringSync());
     expect(errorCodesJson, File('$dir/error-codes.json').readAsStringSync());
     expect(contract.maxMessageBytes, 16384);
-    expect(contract.messages.length, 20);
+    expect(contract.messages.length, 21);
     expect(contract.prefillKeys, contains('email'));
 
     final changed = decode(bridgeMessagesJson);

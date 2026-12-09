@@ -74,7 +74,8 @@
       "type": "became_visible",
       "direction": "app_to_runtime",
       "after": [
-        "prefill_applied"
+        "prefill_applied",
+        "activated"
       ],
       "payload": {}
     },
@@ -181,6 +182,14 @@
             }
           },
           "description": "The tracking URL of each form event the SDK reports for this form instance, each event at most once in the list. When the form later sends an event message with that name, the SDK fires the URL listed here, once per form instance, through its own tracking transport; it never fires a URL the page sends later. form_submit is not listed: the form service reports it itself."
+        },
+        "formType": {
+          "type": "string",
+          "enum": [
+            "lead_generation",
+            "preference_collector"
+          ],
+          "description": "The experience type of the form instance. Absent means lead_generation. A preference_collector instance exchanges no prefill and no prefill_applied: the app sends became_visible after activated."
         }
       }
     },
@@ -279,8 +288,19 @@
           "enum": [
             "form_open",
             "form_start",
-            "website_cta_click"
+            "website_cta_click",
+            "form_stage_reach"
           ]
+        },
+        "stepId": {
+          "type": "string",
+          "pattern": "^form_stage_[0-9A-HJKMNP-TV-Z]{26}$",
+          "presentWhen": {
+            "name": [
+              "form_stage_reach"
+            ]
+          },
+          "description": "The survey step that became visible for the first time, present exactly when name is form_stage_reach. The SDK fires the URL the step_event of that step carried, at most once per form instance; it never adds the step to a URL."
         }
       }
     },
@@ -329,14 +349,41 @@
       "payload": {
         "leadId": {
           "type": "string",
-          "required": true,
           "pattern": "^lead_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "responseId": {
+          "type": "string",
+          "pattern": "^response_[0-9A-HJKMNP-TV-Z]{26}$",
+          "description": "The id of a survey response (Preference Collector). The one place its pattern is declared."
         },
         "submittedAt": {
           "type": "timestamp",
           "required": true
         }
-      }
+      },
+      "exactlyOneOf": [
+        "leadId",
+        "responseId"
+      ]
+    },
+    {
+      "type": "step_event",
+      "direction": "runtime_to_app",
+      "after": [
+        "activated"
+      ],
+      "payload": {
+        "stepId": {
+          "type": "string",
+          "required": true,
+          "pattern": "^form_stage_[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "url": {
+          "type": "https_url",
+          "required": true
+        }
+      },
+      "description": "Survey only. The form_stage_reach tracking URL of one question step, sealed by the engine with the step's id and position; the page sends one per step, in step order, right after activated. A new activated replaces the table; a repeated stepId is dropped."
     }
   ]
 }

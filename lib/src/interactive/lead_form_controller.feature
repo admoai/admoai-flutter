@@ -354,3 +354,71 @@ Feature: An app prepares and opens a Lead Generation form through one controller
     Given a controller waiting for the form's activation
     When the page answers with an activation the bridge refuses
     Then the controller has failed without retry because of a bridge error
+
+  # Surveys (Preference Collector) on the same controller.
+  # Rules: PC-BR-143, 145, 147, 150, 153, 162, 166, 167, 175, 185, 232–247, 309, 311–316; pre-mortem PM-13, PM-34.
+
+  Scenario: a survey is ready to show once it is activated, with no prefill exchanged
+    Given a prepared survey controller in an app with no value provider
+    When the viewer taps and the survey page is activated
+    Then the survey is ready to show and the app sent no prefill
+
+  Scenario: a page that runs another kind of form is never shown
+    Given a survey controller waiting for activation, and a lead controller waiting for activation
+    When each page reports it runs the other kind of form
+    Then both controllers have failed without retry because of a bridge error
+
+  Scenario: a survey completes with its response id as the receipt
+    Given a visible survey
+    When the page reports the survey was submitted
+    Then the submitted state carries the response id the page sent
+
+  Scenario: a receipt of the other kind is refused and the form stays where it is
+    Given a visible survey that is submitting, and a visible lead form that is submitting
+    When the survey reports a lead id and the lead form reports a response id
+    Then neither is submitted and both are still submitting
+
+  Scenario: each step reached is reported once with the URL its step event carried
+    Given a visible survey whose page sent the URL of its first step
+    When the page reports the first step reached, twice
+    Then that URL is fired once, with no step added to it
+
+  Scenario: a step the SDK has no URL for is dropped, never fatal
+    Given a visible survey whose page sent the URL of its first step
+    When the page reports reaching another step
+    Then nothing is fired and the survey is still visible
+
+  Scenario: a new activation replaces the step URLs and keeps the steps already reported
+    Given a visible survey that reported its first step
+    When the page recovers, is activated again and sends a new URL for that step, then reports the step again
+    Then the step is not reported a second time
+
+  Scenario: a lead form ignores step messages
+    Given a visible lead form
+    When the page sends a step URL and reports a step reached
+    Then nothing is fired and the lead form is still visible
+
+  Scenario: an expired survey preparation never opens
+    Given a survey creative whose 15-minute preparation has expired
+    When the viewer taps it, before or after it was prepared
+    Then the survey is expired, nothing is activated, and the app requests a new ad
+
+  Scenario: a survey offline before it opens can be retried in the same session
+    Given a prepared survey whose page cannot load because the device is offline
+    When the viewer retries
+    Then the survey loads again for the same form instance
+
+  Scenario: a survey whose submission answer was lost can submit again in the same view
+    Given a visible survey that is submitting
+    When the page reports the submission failed and then submits again successfully
+    Then the survey is submitted, with the same view and form instance
+
+  Scenario: a survey hidden and shown again counts no second open
+    Given a visible survey that reported its open
+    When the app hides it and shows it again
+    Then the form open is fired once
+
+  Scenario: a survey whose web content stopped after it opened keeps nothing on the device
+    Given a visible survey
+    When its web content stops
+    Then it fails without retry, its view is destroyed, and a new controller for the same creative opens the same form instance

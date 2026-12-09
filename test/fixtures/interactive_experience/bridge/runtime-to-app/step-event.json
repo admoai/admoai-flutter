@@ -1,0 +1,9 @@
+{
+  "type": "step_event",
+  "instanceId": "form_instance_01KG000000000000000000N001",
+  "channel": "chan_example_0000000001",
+  "payload": {
+    "stepId": "form_stage_01KG000000000000000000S001",
+    "url": "https://api.tenant.example.invalid/v1/tracking/events?t=REDACTED_TRACKING_ONLY_FORM_STAGE_REACH_STEP_1"
+  }
+}

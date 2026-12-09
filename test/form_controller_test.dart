@@ -25,14 +25,12 @@ void main() {
     test(title, body);
   }
 
-  final fixtures = leadFormBridgeFixtures();
   final beforeExpiry =
       DateTime.parse(leadFormDescriptorJson()['expiresAt'] as String)
           .subtract(const Duration(minutes: 5));
 
-  Map<String, dynamic> surveyJson() => leadFormDescriptorJson()
-    ..['type'] = 'preference_collector'
-    ..remove('prefillAttributeKeys');
+  Map<String, dynamic> surveyJson() => surveyDescriptorJson();
+  final surveyFixtures = surveyBridgeFixtures();
 
   Creative creativeWith(Map<String, dynamic>? experience) => Creative.fromJson({
         'contents': [],
@@ -197,32 +195,30 @@ void main() {
 
   scenario('A survey asks the app for no values', () async {
     final form = FormExperience.tryFromJson(surveyJson())!;
-    final r = FakeRig(form, fixtures, beforeExpiry);
+    final r = FakeRig(form, surveyFixtures, beforeExpiry);
     await r.controller.prepare();
     r.say('bridge_ready');
     r.say('prepared');
     await r.controller.open();
     r.say('activated');
-    expect((r.posted('prefill')['payload'] as Map)['values'], isEmpty);
-    r.say('prefill_applied');
+    expect(r.sent, isNot(contains('prefill')));
     expect(r.state, isA<LeadFormReadyToShow>());
   });
 
   scenario('The submitted receipt reads as a response id', () async {
     final form = FormExperience.tryFromJson(surveyJson())!;
-    final r = FakeRig(form, fixtures, beforeExpiry);
+    final r = FakeRig(form, surveyFixtures, beforeExpiry);
     await r.controller.prepare();
     r.say('bridge_ready');
     r.say('prepared');
     await r.controller.open();
     r.say('activated');
-    r.say('prefill_applied');
     r.controller.setVisible(true);
     expect(r.state, isA<LeadFormVisible>());
     r.say('submitting');
     r.say('submitted');
     final submitted = r.state as LeadFormSubmitted;
-    expect(submitted.responseId, isNotEmpty);
+    expect(submitted.responseId, 'response_01KG000000000000000000R001');
     expect(submitted.responseId, submitted.leadId);
   });
 

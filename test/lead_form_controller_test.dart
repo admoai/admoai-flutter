@@ -42,12 +42,8 @@ void main() {
   Map<String, dynamic> json(String path) =>
       jsonDecode(File('$dir/$path').readAsStringSync()) as Map<String, dynamic>;
 
-  final fixtures = <String, Map<String, dynamic>>{
-    for (final f
-        in Directory('$dir/bridge/runtime-to-app').listSync().whereType<File>())
-      (jsonDecode(f.readAsStringSync()) as Map<String, dynamic>)['type']
-          as String: jsonDecode(f.readAsStringSync()) as Map<String, dynamic>,
-  };
+  // The lead form's fixtures (the pack's survey variants are not these).
+  final fixtures = leadFormBridgeFixtures();
   final descriptorJson = Map<String, dynamic>.from(
       json('creative-descriptor.json')['interactiveExperience'] as Map);
   final token = descriptorJson['preparationToken'] as String;
@@ -1753,5 +1749,221 @@ void main() {
       expect(calls, 1);
       expect(gaveUp, 1);
     });
+  });
+
+  // --- surveys (Preference Collector) on the same controller ----------------
+
+  final surveyFixtures = surveyBridgeFixtures();
+  final surveyJson = surveyDescriptorJson();
+  const step1 = 'form_stage_01KG000000000000000000S001';
+  const step2 = 'form_stage_01KG000000000000000000S002';
+  FormExperience surveyForm() => FormExperience.tryFromJson(surveyJson)!;
+
+  FakeRig surveyRig({DateTime? now, DateTime Function()? clock}) =>
+      FakeRig(surveyForm(), surveyFixtures, now ?? beforeExpiry, clock: clock);
+
+  Future<FakeRig> surveyPrepared() async {
+    final r = surveyRig();
+    await r.controller.prepare();
+    r.say('bridge_ready');
+    r.say('prepared');
+    return r;
+  }
+
+  Future<FakeRig> surveyVisible() async {
+    final r = await surveyPrepared();
+    await r.controller.open();
+    r.say('activated');
+    r.controller.setVisible(true);
+    expect(r.state, isA<LeadFormVisible>());
+    return r;
+  }
+
+  String stepUrl(FakeRig r) =>
+      (surveyFixtures['step_event']!['payload'] as Map)['url'] as String;
+
+  scenario(
+      'a survey is ready to show once it is activated, with no prefill exchanged',
+      () async {
+    final r = await surveyPrepared();
+    await r.controller.open();
+    r.say('activated');
+    expect(r.state, isA<LeadFormReadyToShow>());
+    expect(r.sent, isNot(contains('prefill')));
+    r.controller.setVisible(true);
+    expect(r.sent.last, 'became_visible');
+  });
+
+  scenario('a page that runs another kind of form is never shown', () async {
+    final survey = await surveyPrepared();
+    await survey.controller.open();
+    survey.say('activated', {'formType': 'lead_generation'});
+    expect(survey.state, const LeadFormFailed('bridge_error', false));
+
+    final lead = await prepared();
+    await lead.controller.open();
+    lead.say('activated', {'formType': 'preference_collector'});
+    expect(lead.state, const LeadFormFailed('bridge_error', false));
+  });
+
+  scenario('a survey completes with its response id as the receipt', () async {
+    final r = await surveyVisible();
+    r.say('submitting');
+    r.say('submitted');
+    final submitted = r.state as LeadFormSubmitted;
+    expect(submitted.responseId, 'response_01KG000000000000000000R001');
+    expect(submitted.leadId, submitted.responseId);
+  });
+
+  scenario(
+      'a receipt of the other kind is refused and the form stays where it is',
+      () async {
+    final survey = await surveyVisible();
+    survey.say('submitting');
+    survey.sayWith('submitted', payload: {
+      'leadId': 'lead_01KG000000000000000000L001',
+      'submittedAt': '2026-11-12T15:04:05Z',
+    });
+    final lead = await visible();
+    lead.say('submitting');
+    lead.raw(jsonEncode({
+      'type': 'submitted',
+      'instanceId': fixtures['submitted']!['instanceId'],
+      'channel': lead.channel,
+      'payload': {
+        'responseId': 'response_01KG000000000000000000R001',
+        'submittedAt': '2026-11-12T15:04:05Z',
+      },
+    }));
+    expect(survey.state, isA<LeadFormSubmitting>());
+    expect(lead.state, isA<LeadFormSubmitting>());
+  });
+
+  scenario(
+      'each step reached is reported once with the URL its step event carried',
+      () async {
+    final r = await surveyVisible();
+    r.say('step_event');
+    r.say('event', {'name': 'form_stage_reach', 'stepId': step1});
+    r.say('event', {'name': 'form_stage_reach', 'stepId': step1});
+    final fired = r.fired.where((u) => u.contains('FORM_STAGE_REACH'));
+    expect(fired, hasLength(1));
+    // The SDK adds its own timing values, never the step.
+    expect(fired.single, startsWith(stepUrl(r)));
+    expect(fired.single, isNot(contains(step1)));
+  });
+
+  scenario('a step the SDK has no URL for is dropped, never fatal', () async {
+    final r = await surveyVisible();
+    r.say('step_event');
+    r.say('event', {'name': 'form_stage_reach', 'stepId': step2});
+    expect(r.fired.where((u) => u.contains('FORM_STAGE_REACH')), isEmpty);
+    expect(r.state, isA<LeadFormVisible>());
+  });
+
+  scenario(
+      'a new activation replaces the step URLs and keeps the steps already reported',
+      () async {
+    final r = await surveyVisible();
+    r.say('step_event');
+    r.say('event', {'name': 'form_stage_reach', 'stepId': step1});
+    // The page's own recovery: a retryable failure, then a new activation.
+    r.say('fatal_error', {'errorCode': 'temporary_failure', 'retryable': true});
+    await r.controller.retry();
+    r.say('activated');
+    r.say('step_event', {
+      'stepId': step1,
+      'url': 'https://api.tenant.example.invalid/v1/tracking/events?t=NEW',
+    });
+    r.say('event', {'name': 'form_stage_reach', 'stepId': step1});
+    expect(r.fired.where((u) => u.contains('FORM_STAGE_REACH')), hasLength(1));
+    expect(r.fired.where((u) => u.contains('t=NEW')), isEmpty);
+  });
+
+  scenario('a lead form ignores step messages', () async {
+    final r = await visible();
+    r.raw(jsonEncode({
+      'type': 'step_event',
+      'instanceId': fixtures['activated']!['instanceId'],
+      'channel': r.channel,
+      'payload': surveyFixtures['step_event']!['payload'],
+    }));
+    r.say('event', {'name': 'form_stage_reach', 'stepId': step1});
+    expect(r.fired, isEmpty);
+    expect(r.state, isA<LeadFormVisible>());
+  });
+
+  scenario('an expired survey preparation never opens', () async {
+    final r = surveyRig(now: afterExpiry);
+    await r.controller.open();
+    expect(r.state, isA<LeadFormExpired>());
+    expect(r.surface.created, isEmpty);
+
+    var now = beforeExpiry;
+    final late = surveyRig(clock: () => now);
+    await late.controller.prepare();
+    late.say('bridge_ready');
+    late.say('prepared');
+    now = afterExpiry;
+    await late.controller.open();
+    expect(late.state, isA<LeadFormExpired>());
+    expect(late.sent, isNot(contains('activate')));
+  });
+
+  scenario(
+      'a survey offline before it opens can be retried in the same session',
+      () async {
+    final r = surveyRig();
+    await r.controller.prepare();
+    r.surface.emit(SurfaceEvent(leadFormSurfaceId(r.controller),
+        SurfaceEventKind.loadFailed, null, const LoadFailure.network()));
+    expect(r.state, const LeadFormFailed('temporary_failure', true));
+
+    await r.controller.retry();
+    expect(r.state, isA<LeadFormPreparing>());
+    expect(r.surface.created, hasLength(2));
+    expect(r.controller.formInstanceId, surveyJson['formInstanceId']);
+  });
+
+  scenario(
+      'a survey whose submission answer was lost can submit again in the same view',
+      () async {
+    final r = await surveyVisible();
+    r.say('submitting');
+    r.say('submit_failed');
+    expect(r.state, isA<LeadFormVisible>());
+    r.say('submitting');
+    r.say('submitted');
+    expect(r.state, isA<LeadFormSubmitted>());
+    expect(r.surface.created, hasLength(1));
+    expect(r.surface.destroyed, isEmpty);
+  });
+
+  scenario('a survey hidden and shown again counts no second open', () async {
+    final r = await surveyVisible();
+    r.say('event', {'name': 'form_open'});
+    r.controller.setVisible(false);
+    r.controller.setVisible(true);
+    r.say('event', {'name': 'form_open'});
+    expect(r.fired.where((u) => u.contains('FORM_OPEN')), hasLength(1));
+  });
+
+  scenario(
+      'a survey whose web content stopped after it opened keeps nothing on the device',
+      () async {
+    final r = await surveyVisible();
+    r.surface.emit(SurfaceEvent(
+        leadFormSurfaceId(r.controller), SurfaceEventKind.renderGone));
+    expect(r.state, const LeadFormFailed('renderer_gone', false));
+    expect(r.surface.destroyed, [leadFormSurfaceId(r.controller)]);
+
+    AdMoai.secureSurfaceAvailableForTesting = () => true;
+    final s = sdk(optedIn: false)
+      ..enablePreferenceCollector()
+      ..leadFormSurfaceFactoryForTesting = FakeSurface.new;
+    final again = s.createFormController(creativeWith(surveyJson),
+        presentation: LeadFormPresentation.inline, host: FakeHost());
+    expect(again!.formInstanceId, surveyJson['formInstanceId']);
+    expect(again.state.value, isA<LeadFormIdle>());
   });
 }

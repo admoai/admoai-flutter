@@ -159,6 +159,13 @@ class LeadFormController {
   // answered: the answer goes straight into the prefill message.
   Set<StandardAttributeKey> _requested = const <StandardAttributeKey>{};
   Map<String, String> _authorizedEvents = const <String, String>{};
+
+  // A survey's form_stage_reach URL per step id, from its step_event messages
+  // since the last `activated` (which replaces the table).
+  Map<String, String> _stepUrls = <String, String>{};
+
+  bool get _isSurvey =>
+      identical(_descriptor.type, FormExperienceType.preferenceCollector);
   final Set<String> _fired = <String>{};
 
   /// When the latest load of the page started, until the page answered
@@ -327,6 +334,7 @@ class LeadFormController {
     _clearDeadline();
     _requested = const <StandardAttributeKey>{};
     _authorizedEvents = const <String, String>{};
+    _stepUrls = <String, String>{};
     _registry?.remove(this);
     String? farewell;
     if (_session.bridgeReadyCount > 0 &&
@@ -715,11 +723,19 @@ class LeadFormController {
       case 'submit_failed':
         if (_state.value is LeadFormSubmitting) _set(const LeadFormVisible());
       case 'submitted':
-        if (_isVisibleState()) {
+        // A survey's receipt is a response id, a lead form's a lead id: the
+        // other one is refused and the form stays where it is.
+        final receipt =
+            payload[_isSurvey ? 'responseId' : 'leadId'] as String?;
+        if (receipt == null) {
+          _log('Form submission refused: the receipt is of another kind');
+        } else if (_isVisibleState()) {
           _submittedReceived = true;
-          _set(LeadFormSubmitted(payload['leadId'] as String,
+          _set(LeadFormSubmitted(receipt,
               DateTime.parse(payload['submittedAt'] as String).toUtc()));
         }
+      case 'step_event':
+        _onStepEvent(payload);
       case 'request_external_url':
         _onExternalUrl(payload);
       case 'event':
@@ -810,8 +826,18 @@ class LeadFormController {
     if (_state.value is! LeadFormActivating && !recovering) return;
     _clearDeadline();
     if (recovering) _set(const LeadFormActivating());
+    // The page must run the kind of form the creative carries: a survey page
+    // for a lead descriptor (or the reverse) is never shown.
+    final formType = payload['formType'] as String? ??
+        FormExperienceType.leadGeneration.wireName;
+    if (formType != _descriptor.type.wireName) {
+      _log('Form refused: the page runs another kind of form');
+      _failTerminal('bridge_error');
+      return;
+    }
     _activatedReceived = true;
     _activation = payload;
+    _stepUrls = <String, String>{};
     _requested = {
       for (final name in (payload['requestedAttributeKeys'] as List))
         if (StandardAttributeKey.fromWire(name as String) case final key?) key,
@@ -820,7 +846,22 @@ class LeadFormController {
       for (final e in (payload['events'] as List))
         (e as Map)['name'] as String: e['url'] as String,
     };
+    if (_isSurvey) {
+      // A survey asks the app for no values and exchanges no prefill: it is
+      // ready as soon as it is activated.
+      _requested = const <StandardAttributeKey>{};
+      _enterReadyToShow();
+      return;
+    }
     _startPrefill();
+  }
+
+  /// A survey's step URL. Dropped for a lead form, before activation, or for a
+  /// step already known.
+  void _onStepEvent(Map<String, Object?> payload) {
+    if (!_isSurvey || !_activatedReceived) return;
+    final stepId = payload['stepId'] as String;
+    _stepUrls.putIfAbsent(stepId, () => payload['url'] as String);
   }
 
   /// Ends a lookup in flight: whatever it answers later is discarded.
@@ -890,6 +931,15 @@ class LeadFormController {
   /// event name may be logged, never the URL.
   void _onEvent(Map<String, Object?> payload) {
     final name = payload['name'] as String;
+    if (name == 'form_stage_reach') {
+      // Once per step and form instance, with the URL the step's step_event
+      // carried; the SDK never adds the step to a URL. Unknown steps and lead
+      // forms are dropped, never fatal.
+      final stepId = payload['stepId'] as String;
+      final stepUrl = _isSurvey ? _stepUrls[stepId] : null;
+      if (stepUrl != null) _fireAuthorized('form_stage_reach:$stepId', stepUrl);
+      return;
+    }
     final url = _authorizedEvents[name];
     if (url == null) return;
     if (name == 'website_cta_click' && !_websiteLinkHanded) {
