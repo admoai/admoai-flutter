@@ -183,7 +183,8 @@ class BridgeContract {
         throw StateError('bridge contract: a rule names an unknown field');
       }
       if (m.exactlyOneOf.any((f) => m.fields[f]!.required)) {
-        throw StateError('bridge contract: exactlyOneOf names a required field');
+        throw StateError(
+            'bridge contract: exactlyOneOf names a required field');
       }
     }
     for (final m in messages.values) {

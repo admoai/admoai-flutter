@@ -725,8 +725,7 @@ class LeadFormController {
       case 'submitted':
         // A survey's receipt is a response id, a lead form's a lead id: the
         // other one is refused and the form stays where it is.
-        final receipt =
-            payload[_isSurvey ? 'responseId' : 'leadId'] as String?;
+        final receipt = payload[_isSurvey ? 'responseId' : 'leadId'] as String?;
         if (receipt == null) {
           _log('Form submission refused: the receipt is of another kind');
         } else if (_isVisibleState()) {
