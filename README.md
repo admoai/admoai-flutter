@@ -2161,7 +2161,7 @@ READMEs.
 | Need | Value |
 |---|---|
 | Package | `admoai: ^0.11.0` (the first version with surveys) |
-| API version | `SDKConfig(apiVersion: '2025-11-01')`, or later. **Without it the engine serves no survey**, and the SDK logs a warning once when you declare surveys without one |
+| API version | `SDKConfig(apiVersion: '2025-11-01')`, or later. **Without it the engine serves no survey**, and the SDK logs a warning when you declare surveys without one |
 | Everything else | As for Lead Generation forms: Flutter, iOS, Android, network permission, device and links |
 | Values | None. A survey never asks your app for a value; you need no `LeadFormValueProvider` |
 
