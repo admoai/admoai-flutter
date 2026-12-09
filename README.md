@@ -2313,7 +2313,7 @@ never adds the step to it. Never fire a survey's events yourself.
 
 ### Expiry and recovery
 
-- **The 15-minute deadline** is the same as for Lead Generation: a survey not opened in time is `LeadFormExpired`. Remove the ad or request a new one; never fire the click.
+- **The 15-minute deadline** is the same as for Lead Generation, but a survey not opened in time moves to `LeadFormExpired` by itself, without a tap: listen to `controller.state`. Stop showing the creative, never fire its click, and request a new ad; the survey does not prepare again.
 - **Offline, or the page could not load** before the survey opened: `LeadFormFailed(retryable: true)`; `retry()` loads it again for the same survey.
 - **A submission whose answer was lost**: the survey page asks the form service and shows the result; your app only sees `LeadFormSubmitted` when the response was accepted.
 - **The web content stopped** after the survey opened: `LeadFormFailed('renderer_gone', retryable: false)`. Close it and remove the ad.
