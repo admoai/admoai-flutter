@@ -31,6 +31,11 @@ Feature: Declaring surveys and reading the form a creative opens
     When the app requests ads
     Then the request carries no interactiveExperience field
 
+  Scenario: The survey declaration reads as off on a device that cannot host the form
+    Given an app that has declared surveys on a device without a secure form view
+    When the app reads whether surveys are enabled
+    Then the SDK reports them disabled
+
   Scenario: An app that withdraws surveys stops listing them and keeps its lead forms
     Given an app that hosts lead forms and has declared surveys
     When it withdraws the survey declaration and requests ads

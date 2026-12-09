@@ -494,10 +494,11 @@ class AdMoai {
     watchLeadFormForeground();
   }
 
-  /// Whether the app opted in with [enableInteractiveExperiences] and has not
-  /// withdrawn it. Requests advertise Lead Generation only when this is true
-  /// and the device can host the form.
-  bool get interactiveExperiencesEnabled => _leadFormValueProvider != null;
+  /// Whether requests advertise Lead Generation: the app opted in with
+  /// [enableInteractiveExperiences], has not withdrawn it, and this device can
+  /// host the secure form view (as on iOS and Android).
+  bool get interactiveExperiencesEnabled =>
+      _leadFormValueProvider != null && _canHostInteractiveExperience;
 
   /// The next request carries no `interactiveExperience` (or, with surveys
   /// declared, lists surveys alone).
@@ -535,9 +536,11 @@ class AdMoai {
     _disposeForms(FormExperienceType.preferenceCollector);
   }
 
-  /// Whether the app declared surveys with [enablePreferenceCollector] and has
-  /// not withdrawn it.
-  bool get preferenceCollectorEnabled => _preferenceCollectorEnabled;
+  /// Whether requests list surveys: the app declared them with
+  /// [enablePreferenceCollector], has not withdrawn it, and this device can
+  /// host the secure form view.
+  bool get preferenceCollectorEnabled =>
+      _preferenceCollectorEnabled && _canHostInteractiveExperience;
 
   final LeadFormRegistry _leadForms = LeadFormRegistry();
 

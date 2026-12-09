@@ -138,6 +138,10 @@ class LeadFormController {
   // True once this controller handed the advertiser's website link to the
   // host: only then is the website click reported.
   bool _websiteLinkHanded = false;
+
+  // The page reported the website click before it handed the link: counted when
+  // the link reaches the app, as the iOS and Android SDKs do.
+  bool _websiteClickPending = false;
   Map<String, Object?>? _activation;
 
   // The step the page (or the app, for visibility) must complete before its
@@ -569,6 +573,7 @@ class LeadFormController {
     _syncBackHandled();
     _activation = null;
     _websiteLinkHanded = false;
+    _websiteClickPending = false;
     _endLookup();
     // A form nobody opened yet takes a hidden place again, or waits for one.
     if (!_pendingOpen &&
@@ -888,11 +893,17 @@ class LeadFormController {
     final url = _authorizedEvents[name];
     if (url == null) return;
     if (name == 'website_cta_click' && !_websiteLinkHanded) {
-      // The page reports a website click this controller never handed to the
-      // app (no `submitted` seen): the viewer went nowhere, so nothing counts.
-      _log('Lead form website click not reported: no link was handed');
+      // Not counted until the link reaches the app: a page that reports the
+      // click first is counted at the hand-off; one that never hands the link
+      // (no `submitted` seen) is never counted, as the viewer went nowhere.
+      _websiteClickPending = true;
+      _log('Lead form website click held until the link is handed');
       return;
     }
+    _fireAuthorized(name, url);
+  }
+
+  void _fireAuthorized(String name, String url) {
     if (!_fired.add(name)) return;
     try {
       // The pair of the answer that carried the form, and the form load time,
@@ -990,6 +1001,11 @@ class LeadFormController {
         return;
       }
       _websiteLinkHanded = true;
+      if (_websiteClickPending) {
+        _websiteClickPending = false;
+        final clickUrl = _authorizedEvents['website_cta_click'];
+        if (clickUrl != null) _fireAuthorized('website_cta_click', clickUrl);
+      }
     }
     _host.onOpenExternalLink(this, purpose, url);
   }

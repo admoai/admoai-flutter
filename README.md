@@ -1535,7 +1535,8 @@ class _LeadAdState extends State<LeadAd>
 
   void _start() {
     // Null when the app did not opt in, the device cannot host the form, or the
-    // creative carries no usable form: show the creative as an ordinary ad.
+    // creative carries no usable form: do not show the creative, a tap would
+    // lead nowhere (build() draws nothing and no impression fires).
     final controller = widget.sdk.createLeadFormController(
       widget.creative,
       presentation: widget.presentation,
@@ -1544,6 +1545,7 @@ class _LeadAdState extends State<LeadAd>
     _controller = controller;
     controller?.state.addListener(_onState);
     unawaited(controller?.prepare()); // optional prewarm: the tap opens faster
+    if (controller == null) return;
     final creative = widget.creative;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || _impressed[creative] == true) return;
@@ -1660,18 +1662,19 @@ class _LeadAdState extends State<LeadAd>
   Widget build(BuildContext context) {
     super.build(context); // keeps an opened inline card alive
     final controller = _controller;
+    if (controller == null) return const SizedBox.shrink();
     return Card(
       child: Column(mainAxisSize: MainAxisSize.min, children: [
         ListTile(
           // Your template's content keys; `headline` is an example.
           title: Text(
               '${widget.creative.contents.getContent('headline')?.value ?? ''}'),
-          onTap: controller == null ? null : _onTap,
-          trailing: _formShown && controller != null
+          onTap: _onTap,
+          trailing: _formShown
               ? LeadFormCloseButton(controller: controller, onClose: _finish)
               : null,
         ),
-        if (_formShown && controller != null)
+        if (_formShown)
           SizedBox(
             height: 480,
             child: LeadFormFrame(
@@ -1910,7 +1913,7 @@ A creative with a form carries `creative.interactiveExperience`:
 | Value | Meaning | What to do |
 |---|---|---|
 | `LeadGenerationExperience` | A Lead Generation form | Offer it (step 4) |
-| `UnsupportedInteractiveExperience` | An experience this SDK cannot open: an unknown type or a malformed descriptor | Do not make it tappable as a form. Render it as an ordinary ad, or skip it |
+| `UnsupportedInteractiveExperience` | An experience this SDK cannot open: an unknown type or a malformed descriptor | **Do not show the creative.** A tap would lead nowhere |
 | `null` | An ordinary creative | As always |
 
 `LeadGenerationExperience` exposes:
@@ -1932,7 +1935,7 @@ bool hasLeadForm(Creative creative) => switch (creative.interactiveExperience) {
 ```
 
 - **The 15-minute deadline.** A served form must be opened before `expiresAt`, about 15 minutes after the response. The SDK judges it by the server's clock: the response's `Date` header, counted on a monotonic clock. A wrong device clock never expires a fresh form early, nor keeps an old one alive. A creative older than that cannot open: request a new ad instead of keeping it on screen.
-- **No controller.** `sdk.createLeadFormController(creative, presentation:, host:)` returns `null` in three cases: the app has not opted in, the device cannot host the form, or the creative has no usable form. Render that creative as an ordinary ad. The call never throws.
+- **No controller.** `sdk.createLeadFormController(creative, presentation:, host:)` returns `null` in three cases: the app has not opted in, the device cannot host the form, or the creative has no usable form. Do not show that creative: a tap would lead nowhere. The call never throws.
 
 ### Step 3: prewarm (optional)
 

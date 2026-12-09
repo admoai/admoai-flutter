@@ -39,6 +39,11 @@ Feature: Lead Generation opt-in and interactive experience descriptor
     When it turns Lead Generation off
     Then the SDK reports it enabled before and disabled after
 
+  Scenario: The opt-in reads as off on a device that cannot host the form
+    Given an app that hosts the form on a device without a secure form view
+    When the app reads whether Lead Generation is enabled
+    Then the SDK reports it disabled, as on iOS and Android
+
   Scenario: A device that cannot host the form does not advertise Lead Generation
     Given an app that hosts the form on a device with no secure form surface
     When the app requests ads

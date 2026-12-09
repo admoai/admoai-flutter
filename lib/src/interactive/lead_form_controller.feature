@@ -289,6 +289,11 @@ Feature: An app prepares and opens a Lead Generation form through one controller
     Then the app is not asked to open it
     And no tracking URL is fired
 
+  Scenario: a website click the page reports before the link is counted when the link reaches the app
+    Given a visible controller whose form was submitted
+    When the form reports the website click and then asks to open the website
+    Then the website click is fired once, when the link reaches the app, as on iOS and Android
+
   Scenario: a page that misses a handshake deadline fails with a retryable error
     Given each handshake step of the contract pack
     When the page does not answer it within its deadline

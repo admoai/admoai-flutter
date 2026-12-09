@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
+import 'qa_touch_overlay.dart';
+
 /// The placement the Lead Generation QA round requests:
 /// `--dart-define=QA_PLACEMENT=<key>` names the test organization's placement
 /// in the environment `ADMOAI_BASE_URL` points at. The default is the local
@@ -16,6 +18,13 @@ const String qaPlacementKey = String.fromEnvironment(
 );
 
 /// Fixed values the "Prefill" switch offers, so a run can be compared by eye.
+/// `--dart-define=QA_SURVEYS=off` starts the screen with surveys undeclared
+/// (the app sends today's lead-only request); on by default.
+const bool qaSurveysOn = String.fromEnvironment('QA_SURVEYS') != 'off';
+
+/// `--dart-define=QA_TOUCHES=off` hides the tap marks; on by default.
+const bool qaTouchesOn = String.fromEnvironment('QA_TOUCHES') != 'off';
+
 const Map<StandardAttributeKey, String> qaPrefillValues = {
   StandardAttributeKey.fullName: 'Alex Rider',
   StandardAttributeKey.email: 'alex@example.invalid',
@@ -52,6 +61,11 @@ class LeadGenQaApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
+        // Every tap is marked on screen, so a recording of a scripted run
+        // shows what each step acted on (QA_TOUCHES=off hides the marks).
+        builder: (context, child) => qaTouchesOn
+            ? QaTouchOverlay(child: child ?? const SizedBox.shrink())
+            : child ?? const SizedBox.shrink(),
         home: LeadGenQaScreen(sdk: sdk, baseUrl: baseUrl),
       );
 }
@@ -73,6 +87,9 @@ class _LeadGenQaScreenState extends State<LeadGenQaScreen>
     implements LeadFormHost {
   bool _prefill = true;
   bool _optIn = true;
+
+  // The survey declaration (Preference Collector), as the README's one line.
+  bool _surveys = qaSurveysOn;
 
   bool _requesting = false;
   bool _requested = false;
@@ -121,6 +138,11 @@ class _LeadGenQaScreenState extends State<LeadGenQaScreen>
     } else {
       widget.sdk.disableInteractiveExperiences();
     }
+    if (_surveys) {
+      widget.sdk.enablePreferenceCollector();
+    } else {
+      widget.sdk.disablePreferenceCollector();
+    }
   }
 
   void _onControllerState() {
@@ -144,7 +166,7 @@ class _LeadGenQaScreenState extends State<LeadGenQaScreen>
   }
 
   LeadFormController? _newController(Creative creative) =>
-      widget.sdk.createLeadFormController(
+      widget.sdk.createFormController(
         creative,
         presentation: LeadFormPresentation.fullScreen,
         host: this,
@@ -171,7 +193,7 @@ class _LeadGenQaScreenState extends State<LeadGenQaScreen>
       final decision = response.body.data?.firstOrNull;
       if (decision != null && !decision.isNoAd) {
         for (final candidate in decision.creatives ?? const <Creative>[]) {
-          if (candidate.interactiveExperience is LeadGenerationExperience) {
+          if (candidate.formExperience != null) {
             creative = candidate;
             break;
           }
@@ -356,6 +378,15 @@ class _LeadGenQaScreenState extends State<LeadGenQaScreen>
             value: _optIn,
             onChanged: (value) => setState(() {
               _optIn = value;
+              _applyOptIn();
+            }),
+          ),
+          SwitchListTile(
+            key: const Key('qa-surveys'),
+            title: const Text('Surveys declared'),
+            value: _surveys,
+            onChanged: (value) => setState(() {
+              _surveys = value;
               _applyOptIn();
             }),
           ),

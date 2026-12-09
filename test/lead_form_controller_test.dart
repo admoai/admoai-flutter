@@ -1536,6 +1536,28 @@ void main() {
     });
 
     scenario(
+        'a website click the page reports before the link is counted when the link reaches the app',
+        () async {
+      final r = await visible();
+      r.say('submitting');
+      r.say('submitted');
+
+      r.say('event', {'name': 'website_cta_click'});
+      expect(r.fired, isEmpty, reason: 'held until the link is handed');
+
+      r.say('request_external_url', {
+        'purpose': 'website_cta',
+        'url': 'https://advertiser.example.invalid/',
+      });
+      expect(r.host.links.single.$2, LeadFormLinkPurpose.websiteCta);
+      expect(r.fired.single, contains('WEBSITE_CTA_CLICK'));
+
+      // The page repeating the click counts nothing more.
+      r.say('event', {'name': 'website_cta_click'});
+      expect(r.fired, hasLength(1));
+    });
+
+    scenario(
         'a page that misses a handshake deadline fails with a retryable error',
         () async {
       final pack = jsonDecode(

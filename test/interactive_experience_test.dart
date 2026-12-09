@@ -201,6 +201,14 @@ void main() {
     expect(t.logs.where((r) => r.level >= Level.WARNING), isEmpty);
   });
 
+  scenario('The opt-in reads as off on a device that cannot host the form',
+      () async {
+    final t = build(provider: _Provider(const {}), surface: false);
+    expect(t.sdk.interactiveExperiencesEnabled, isFalse);
+    AdMoai.secureSurfaceAvailableForTesting = () => true;
+    expect(t.sdk.interactiveExperiencesEnabled, isTrue);
+  });
+
   scenario('Each creative carries its own experience', () async {
     final creatives = await decode(responseWith([
       [creativeJson(descriptor()), creativeJson()],
