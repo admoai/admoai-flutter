@@ -403,6 +403,11 @@ Feature: An app prepares and opens a Lead Generation form through one controller
     When the viewer taps it, before or after it was prepared
     Then the survey is expired, nothing is activated, and the app requests a new ad
 
+  Scenario: a survey not opened by its deadline ends by itself and the app is told
+    Given a served survey the viewer has not tapped
+    When its 15-minute preparation deadline passes
+    Then the survey is expired without a tap, and a tap after that opens nothing and fires no click
+
   Scenario: a survey offline before it opens can be retried in the same session
     Given a prepared survey whose page cannot load because the device is offline
     When the viewer retries

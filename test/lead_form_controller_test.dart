@@ -1911,6 +1911,42 @@ void main() {
   });
 
   scenario(
+      'a survey not opened by its deadline ends by itself and the app is told',
+      () async {
+    var now = beforeExpiry;
+    final r = surveyRig(clock: () => now);
+    await r.controller.prepare();
+    r.say('bridge_ready');
+    r.say('prepared');
+    final seen = <LeadFormState>[];
+    r.controller.state.addListener(() => seen.add(r.state));
+
+    // Not yet: the deadline is 15:15, it is 15:00.
+    now = beforeExpiry.add(const Duration(minutes: 14));
+    r.timers.advance(const Duration(minutes: 14).inMilliseconds);
+    expect(r.state, isA<LeadFormPrepared>());
+
+    now = afterExpiry;
+    r.timers.advance(const Duration(minutes: 6).inMilliseconds);
+    expect(r.state, isA<LeadFormExpired>());
+    expect(seen.whereType<LeadFormExpired>(), hasLength(1));
+    expect(r.surface.destroyed, [leadFormSurfaceId(r.controller)]);
+
+    final sent = r.sent.length;
+    await r.controller.open();
+    expect(r.state, isA<LeadFormExpired>());
+    expect(r.sent, hasLength(sent));
+
+    // A Lead Generation form keeps expiring only when it is opened.
+    var leadNow = beforeExpiry;
+    final lead =
+        FakeRig(descriptor(), fixtures, beforeExpiry, clock: () => leadNow);
+    leadNow = afterExpiry;
+    lead.timers.advance(const Duration(minutes: 20).inMilliseconds);
+    expect(lead.state, isA<LeadFormIdle>());
+  });
+
+  scenario(
       'a survey offline before it opens can be retried in the same session',
       () async {
     final r = surveyRig();

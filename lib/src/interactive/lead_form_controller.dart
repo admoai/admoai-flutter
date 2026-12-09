@@ -76,7 +76,12 @@ class LeadFormController {
         _session = BridgeSession(
             instanceId: descriptor.formInstanceId,
             channel: channel,
-            contract: contract);
+            contract: contract) {
+    // A survey ends itself at its deadline, so the app hears it before a tap
+    // and stops showing the creative (as on iOS and Android). A Lead
+    // Generation form keeps checking on open() and retry() only.
+    if (_isSurvey) _armExpiry();
+  }
 
   static int _nextId = 0;
 
@@ -330,6 +335,8 @@ class LeadFormController {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    _expiryTimer?.cancel();
+    _expiryTimer = null;
     _endLookup();
     _clearDeadline();
     _requested = const <StandardAttributeKey>{};
@@ -379,6 +386,40 @@ class LeadFormController {
             .toUtc()
             .add(stamp.serverOffset)
             .isBefore(_descriptor.expiresAt);
+  }
+
+  Timer? _expiryTimer;
+
+  /// How long until the preparation's deadline, by the same clocks as
+  /// [_expired]: whichever runs out first.
+  Duration _untilExpiry() {
+    final stamp = _deadlineStamp;
+    final offset = stamp?.serverOffset ?? Duration.zero;
+    var left = _descriptor.expiresAt.difference(_clock().toUtc().add(offset));
+    final now = _monotonic();
+    final deadline = stamp?.monotonic;
+    if (deadline != null && now != null && deadline - now < left) {
+      left = deadline - now;
+    }
+    return left;
+  }
+
+  /// Ends a survey not yet activated when its deadline passes. Re-checks on
+  /// firing, since the device clock may have moved meanwhile.
+  void _armExpiry() {
+    _expiryTimer?.cancel();
+    final left = _untilExpiry();
+    _expiryTimer = _timer(
+        left < const Duration(seconds: 1) ? const Duration(seconds: 1) : left,
+        () {
+      _expiryTimer = null;
+      if (_disposed || _ended || _activateSent) return;
+      if (_expired()) {
+        _expire();
+      } else {
+        _armExpiry();
+      }
+    });
   }
 
   /// The preparation passed its deadline: the page holds a token that can no
