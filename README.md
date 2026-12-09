@@ -1913,7 +1913,7 @@ A creative with a form carries `creative.interactiveExperience`:
 | Value | Meaning | What to do |
 |---|---|---|
 | `LeadGenerationExperience` | A Lead Generation form | Offer it (step 4) |
-| `UnsupportedInteractiveExperience` | An experience this SDK cannot open: an unknown type or a malformed descriptor | **Do not show the creative.** A tap would lead nowhere |
+| `UnsupportedInteractiveExperience` | An experience this SDK cannot open here: an unknown type, a malformed descriptor, or a survey (open surveys through `creative.formExperience`, see [Preference Collector surveys](#preference-collector-surveys)) | **Do not show the creative**, unless you open it as a survey. A tap would lead nowhere |
 | `null` | An ordinary creative | As always |
 
 `LeadGenerationExperience` exposes:
@@ -2143,6 +2143,193 @@ Do not:
 - Re-open a creative after its form closed.
 - Branch on `errorCode` instead of `retryable`.
 - Put the form's URL in a browser.
+
+## Preference Collector surveys
+
+A Preference Collector ad is a short survey: one to eight steps of questions (short text, single
+choice, multiple choice), then an optional confirmation. Like a Lead Generation ad, it is a
+**native creative that your app renders**, and on tap the survey opens in the same secure web view
+that the SDK owns. It runs on the same controller, view and host as a Lead Generation form, so
+everything in [Lead Generation forms](#lead-generation-forms) applies, steps 3 to 8, except what
+this section names.
+
+The same section exists, with the same headings in the same order, in the iOS and Android SDK
+READMEs.
+
+### What it is and what you need
+
+| Need | Value |
+|---|---|
+| Package | `admoai: ^0.11.0` (the first version with surveys) |
+| API version | `SDKConfig(apiVersion: '2025-11-01')`, or later. **Without it the engine serves no survey**, and the SDK logs a warning once when you declare surveys without one |
+| Everything else | As for Lead Generation forms: Flutter, iOS, Android, network permission, device and links |
+| Values | None. A survey never asks your app for a value; you need no `LeadFormValueProvider` |
+
+### Step 1: declare surveys
+
+Call `sdk.enablePreferenceCollector()` once, after `AdMoai.initialize`. It is separate from the
+Lead Generation opt-in: declare either, or both.
+
+- `sdk.preferenceCollectorEnabled` reads it back. It is `false` on a device that cannot host the form.
+- `sdk.disablePreferenceCollector()` withdraws it and closes every open survey. Lead Generation forms stay open.
+- **Without the declaration, this app is never served a survey** and never opens one; the placement's other ads serve as usual.
+- Updating the SDK alone never declares surveys.
+
+What the request carries, `interactiveExperience.supportedTypes`:
+
+| Lead Generation opt-in | Surveys declared | `supportedTypes` |
+|---|---|---|
+| off | off | no `interactiveExperience` at all |
+| on | off | absent (Lead Generation only, as in 0.9.0) |
+| off | on | `["preference_collector"]`, with an empty key list |
+| on | on | `["lead_generation", "preference_collector"]` |
+
+```dart
+import 'package:admoai/admoai.dart';
+
+/// Surveys only: no value provider, no Lead Generation opt-in.
+bool declareSurveys(AdMoai sdk) {
+  sdk.enablePreferenceCollector();
+  // False on a device that cannot host the form: no survey will be served.
+  return sdk.preferenceCollectorEnabled;
+}
+```
+
+### Step 2: read the response
+
+Read `creative.formExperience`, a `FormExperience?`. It is set for any creative with a form the
+SDK can open, a survey or a Lead Generation form, whether or not you declared it:
+
+- `type`: a `FormExperienceType`, `preferenceCollector` or `leadGeneration`, compared with `==`. It is open: a type a later SDK adds is a new value, never an error. Read `type.wireName` to log it.
+- `formId`, `formInstanceId`, `preparedVersionId`, `expiresAt` (UTC), as for Lead Generation.
+- `null` for an ordinary creative, and for a form this SDK cannot open. **Do not show a creative whose `formExperience` is `null` while it carries an `interactiveExperience`**: a tap would lead nowhere.
+
+`creative.interactiveExperience` does not change: a survey reads there as an
+`UnsupportedInteractiveExperience` with `type: 'preference_collector'`, so code written for 0.9.0
+keeps compiling and keeps leaving surveys alone.
+
+```dart
+import 'package:admoai/admoai.dart';
+
+bool isSurvey(Creative creative) =>
+    creative.formExperience?.type == FormExperienceType.preferenceCollector;
+```
+
+### Step 3: the controller
+
+`sdk.createFormController(creative, presentation:, host:)` opens any form type, a survey or a Lead
+Generation form, and returns the same `LeadFormController` as `createLeadFormController`. It returns
+`null`, never throws, when the creative's type was not declared, the device cannot host the form, or
+the creative has no usable form. **Do not show that creative.**
+
+From here a survey follows Lead Generation steps 3 to 8 (prewarm, the tap, states, closing, links)
+with the same `LeadFormView`, `LeadFormHost` and states, and these differences:
+
+- **No values.** Step 5 does not apply: the SDK asks your app for nothing and sends no prefill.
+- **Completion.** `LeadFormSubmitted.responseId` is the survey's receipt (`response_…`). It reads the same value as `leadId`; prefer `responseId` for surveys.
+- **The Website button** is offered only when the advertiser turned it on in the survey's confirmation. It counts as in Lead Generation step 8.
+
+```dart
+import 'package:admoai/admoai.dart';
+import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+/// Opens a served survey full screen. The route closes itself on every path.
+class SurveyHost implements LeadFormHost {
+  SurveyHost(this.navigator);
+
+  final NavigatorState navigator;
+
+  @override
+  void onOpenExternalLink(
+          LeadFormController controller, LeadFormLinkPurpose purpose, Uri url) =>
+      launchUrl(url, mode: LaunchMode.externalApplication);
+
+  @override
+  void onRequestClose(LeadFormController controller) {
+    controller.setVisible(false);
+    navigator.pop();
+  }
+}
+
+Future<void> onSurveyTap(
+    BuildContext context, AdMoai sdk, Creative creative) async {
+  final navigator = Navigator.of(context);
+  final controller = sdk.createFormController(creative,
+      presentation: LeadFormPresentation.fullScreen,
+      host: SurveyHost(navigator));
+  if (controller == null) return; // Never shown: see step 2.
+
+  await controller.open();
+  final state = controller.state.value;
+  if (state is LeadFormExpired ||
+      state is LeadFormDisposed ||
+      (state is LeadFormFailed && !state.retryable)) {
+    await controller.dispose();
+    return; // Remove the ad or request a new one; no click.
+  }
+  sdk.fireClick(creative.tracking);
+
+  controller.setVisible(true);
+  await navigator.push(MaterialPageRoute<void>(
+    builder: (_) => Scaffold(
+      body: SafeArea(
+        child: ValueListenableBuilder<LeadFormState>(
+          valueListenable: controller.state,
+          builder: (_, state, view) => Stack(children: [
+            view!,
+            // Your loading UI, with its own Close, until the survey is visible.
+            if (state is! LeadFormVisible && state is! LeadFormSubmitting &&
+                state is! LeadFormSubmitted)
+              Center(
+                child: TextButton(
+                    onPressed: navigator.pop, child: const Text('Close')),
+              ),
+          ]),
+          child: LeadFormView(controller: controller),
+        ),
+      ),
+    ),
+  ));
+  controller.setVisible(false);
+  final receipt = controller.state.value;
+  if (receipt is LeadFormSubmitted) debugPrint('survey ${receipt.responseId}');
+  await controller.dispose();
+}
+```
+
+### What the SDK reports
+
+| Event | Who fires it | When |
+|---|---|---|
+| Impression, click | Your app | As for Lead Generation: impression when shown, the click once on a tap that will open |
+| Form open, form start | The SDK | As for Lead Generation, once per survey instance |
+| Step reached | The SDK | The first time each question step is visible, once per step and survey instance, even if the viewer goes back to it |
+| Website click | The SDK | Only when the SDK hands the confirmation's website link to your app |
+| Survey completed | Admoai, on the server | When the response is accepted; never fire it yourself |
+
+Each step's address comes from the survey page, sealed by Admoai; the SDK fires it as given and
+never adds the step to it. Never fire a survey's events yourself.
+
+### Expiry and recovery
+
+- **The 15-minute deadline** is the same as for Lead Generation: a survey not opened in time is `LeadFormExpired`. Remove the ad or request a new one; never fire the click.
+- **Offline, or the page could not load** before the survey opened: `LeadFormFailed(retryable: true)`; `retry()` loads it again for the same survey.
+- **A submission whose answer was lost**: the survey page asks the form service and shows the result; your app only sees `LeadFormSubmitted` when the response was accepted.
+- **The web content stopped** after the survey opened: `LeadFormFailed('renderer_gone', retryable: false)`. Close it and remove the ad.
+- **Answers are saved step by step** by the survey page, never by your app. A survey the viewer closes halfway does not reopen from the same creative: request a new ad.
+
+### For AI coding agents
+
+Do:
+- Declare with `enablePreferenceCollector()` and send `apiVersion: '2025-11-01'`.
+- Read `creative.formExperience`, open it with `createFormController`, and follow Lead Generation steps 3, 4, 6, 7 and 8.
+- Read the receipt from `LeadFormSubmitted.responseId`.
+
+Do not:
+- Add a `LeadFormValueProvider` for surveys, or expect `lookUpValues` to be called.
+- Show a creative whose `formExperience` is `null` while it carries an `interactiveExperience`, or one `createFormController` refused.
+- Fire step, form or completion events yourself, or add anything to a link.
 
 ## Admoai standard formats
 

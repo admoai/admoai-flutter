@@ -62,7 +62,7 @@ jobs:
             case "$1" in
             # The SDK job checks CHANGELOG.md has a section for pubspec.yaml's version.
             CHANGELOG.md) return 1 ;;
-            # The SDK job compiles the README's Lead Generation snippets (tool/readme_snippets.sh).
+            # The SDK job compiles the README's form snippets (tool/readme_snippets.sh).
             README.md) return 1 ;;
             # Markdown at the root and the listed files only (in a case pattern `*` also matches
             # `/`, so deeper Markdown, e.g. under lib/ or tool/, is matched first and counts as code).
@@ -114,9 +114,20 @@ jobs:
       - name: Analyze
         run: flutter analyze --fatal-infos
 
-      # Every Dart snippet of the README's "Lead Generation forms" section compiles as written.
+      # Every Dart snippet of the README's form sections compiles as written.
       - name: README Lead Generation snippets compile
         run: tool/readme_snippets.sh
+
+      # The previous release's README snippets still compile against this version: code a
+      # publisher copied from it keeps working after they update (pre-mortem PM-10).
+      - name: Previous release's README snippets compile
+        run: |
+          previous="$(git tag --list 'v*' --sort=-v:refname | head -1)"
+          if [ -z "$previous" ]; then
+            echo "::error::No release tag found, so the previous README cannot be checked. Fix: the checkout must fetch tags (fetch-depth: 0)."
+            exit 1
+          fi
+          tool/readme_snippets.sh --from "$previous"
 
       # Public API baseline (api/admoai.api.txt). Red = the API changed and the baseline was
       # not regenerated; the log and the job summary say which changes are breaking.
