@@ -43,7 +43,7 @@ Add this to your package's pubspec.yaml file:
 
 ```yaml
 dependencies:
-  admoai: ^0.9.0
+  admoai: ^0.10.0
 ```
 
 Then run:
@@ -3012,7 +3012,7 @@ final response = await sdk.requestAds(request);
 ```
 
 Audience signals mix freely with your existing custom keys (`addCustomTargeting(key: 'category',
-value: 'news')`). No aliases are translated: `25-34` is not `25_34`, and the engine rejects it.
+value: 'news')`). No aliases are translated: `25-34` is not `25_34`, and the engine rejects it. The one documented exception is `gender`, where `non-binary`, `non_binary` and `nonbinary` are read as `other` (see [What each value means](#what-each-value-means)).
 
 ### Rules
 
@@ -3137,6 +3137,7 @@ know the value, do not send the key.
 |-----|-------|---------|
 | `age_group` | all | Age in completed years. `under18` means below 18. |
 | `gender` | `preferNotToSay` | The user's recorded choice. Never a default for missing data. |
+| `gender` | `other` | A stated gender outside `female` and `male`. An app that already sends `gender` through `addCustomTargeting` may keep sending `non-binary`, `non_binary` or `nonbinary`: the engine reads these three spellings as `other` (targeting and reporting). The enum offers only the four values. |
 | `account_type` | `other` | A known account type outside the four named ones. |
 | `subscription_status` | `none` | Known: no current or previous subscription. |
 | `account_tenure` | all | Age of the user's account with you. Not the age of the app install or the SDK install. |
