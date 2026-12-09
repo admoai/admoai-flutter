@@ -1954,6 +1954,22 @@ void main() {
   });
 
   scenario(
+      'a survey deadline that passes while the app is in the background ends it on return',
+      () async {
+    var now = beforeExpiry;
+    final foreground = ValueNotifier<bool>(true);
+    final r = FakeRig(surveyForm(), surveyFixtures, beforeExpiry,
+        clock: () => now, foreground: foreground);
+    foreground.value = false;
+    // Real time passes; no timer ran while the app was suspended.
+    now = afterExpiry;
+    expect(r.state, isA<LeadFormIdle>());
+
+    foreground.value = true;
+    expect(r.state, isA<LeadFormExpired>());
+  });
+
+  scenario(
       'a survey offline before it opens can be retried in the same session',
       () async {
     final r = surveyRig();

@@ -80,7 +80,21 @@ class LeadFormController {
     // A survey ends itself at its deadline, so the app hears it before a tap
     // and stops showing the creative (as on iOS and Android). A Lead
     // Generation form keeps checking on open() and retry() only.
-    if (_isSurvey) _armExpiry();
+    if (_isSurvey) {
+      _armExpiry();
+      // Timers may not run while the app is in the background: the deadline
+      // is real time, so it is checked again on return.
+      _foreground.addListener(_checkExpiryOnReturn);
+    }
+  }
+
+  void _checkExpiryOnReturn() {
+    if (!_foreground.value || _disposed || _ended || _activateSent) return;
+    if (_expired()) {
+      _expire();
+    } else {
+      _armExpiry();
+    }
   }
 
   static int _nextId = 0;
@@ -337,6 +351,7 @@ class LeadFormController {
     _disposed = true;
     _expiryTimer?.cancel();
     _expiryTimer = null;
+    _foreground.removeListener(_checkExpiryOnReturn);
     _endLookup();
     _clearDeadline();
     _requested = const <StandardAttributeKey>{};

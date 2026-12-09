@@ -408,6 +408,11 @@ Feature: An app prepares and opens a Lead Generation form through one controller
     When its 15-minute preparation deadline passes
     Then the survey is expired without a tap, and a tap after that opens nothing and fires no click
 
+  Scenario: a survey deadline that passes while the app is in the background ends it on return
+    Given a served survey the viewer has not tapped, and the app goes to the background
+    When the deadline passes before the app comes back, with no timer having run
+    Then the survey is expired as soon as the app is in the foreground again
+
   Scenario: a survey offline before it opens can be retried in the same session
     Given a prepared survey whose page cannot load because the device is offline
     When the viewer retries
