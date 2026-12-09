@@ -48,9 +48,11 @@ AdMoai.createLeadFormController  method(Creative creative, {required LeadFormPre
 AdMoai.createRequestBuilder  method() -> DecisionRequestBuilder
 AdMoai.deviceConfig  field: DeviceConfig (read/write)
 AdMoai.disableInteractiveExperiences  method() -> void
+AdMoai.disablePreferenceCollector  method() -> void
 AdMoai.dispose  method() -> void
 AdMoai.disposeAllLeadForms  method() -> void
 AdMoai.enableInteractiveExperiences  method(LeadFormValueProvider provider) -> void
+AdMoai.enablePreferenceCollector  method() -> void
 AdMoai.fireAssetTap  method(Tracking tracking) -> void
 AdMoai.fireClick  method(Tracking tracking, {String key}) -> void
 AdMoai.fireClose  method(Tracking tracking) -> void
@@ -66,6 +68,7 @@ AdMoai.getHttpRequest  method(DecisionRequest request) -> HTTPRequest
 AdMoai.initialize  static method({required SDKConfig config, UserConfig? userConfig, Client? httpClient, String? sessionId}) -> Future<AdMoai>
 AdMoai.interactiveExperiencesEnabled  field: bool (read)
 AdMoai.leadFormSurfaceFactoryForTesting  field: LeadFormSurface Function()? (read/write)
+AdMoai.preferenceCollectorEnabled  field: bool (read)
 AdMoai.requestAds  method(DecisionRequest request) -> Future<APIResponse<List<Decision>>>
 AdMoai.resetAppConfig  method() -> Future<void>
 AdMoai.resetDeviceConfig  method() -> Future<void>
@@ -183,11 +186,12 @@ Creative  type
 Creative.advertiser  field: Advertiser (read)
 Creative.contents  field: List<Content> (read)
 Creative.delivery  field: String? (read)
+Creative.formExperience  field: FormExperience? (read)
 Creative.fromJson  constructor(Map<String, dynamic> json)
 Creative.interactiveExperience  field: InteractiveExperience? (read)
 Creative.journey  field: CreativeJourney? (read)
 Creative.metadata  field: Metadata? (read)
-Creative.new  constructor({required List<Content> contents, Metadata? metadata, required Advertiser advertiser, Template? template, required Tracking tracking, String? delivery, VastData? vast, List<VerificationScriptResource>? verificationScriptResources, CreativeJourney? journey, List<Slide> slides, InteractiveExperience? interactiveExperience})
+Creative.new  constructor({required List<Content> contents, Metadata? metadata, required Advertiser advertiser, Template? template, required Tracking tracking, String? delivery, VastData? vast, List<VerificationScriptResource>? verificationScriptResources, CreativeJourney? journey, List<Slide> slides, InteractiveExperience? interactiveExperience, FormExperience? formExperience})
 Creative.slides  field: List<Slide> (read)
 Creative.template  field: Template? (read)
 Creative.tracking  field: Tracking (read)
@@ -337,6 +341,19 @@ DistanceBounds.new  constructor({required double north, required double south, r
 DistanceBounds.north  field: double (read)
 DistanceBounds.south  field: double (read)
 DistanceBounds.west  field: double (read)
+FormExperience  type
+FormExperience.expiresAt  field: DateTime (read)
+FormExperience.formId  field: String (read)
+FormExperience.formInstanceId  field: String (read)
+FormExperience.preparedVersionId  field: String (read)
+FormExperience.tryFromJson  static method(dynamic raw) -> FormExperience?
+FormExperience.type  field: FormExperienceType (read)
+FormExperienceType  type
+FormExperienceType.fromWire  static method(Object? value) -> FormExperienceType?
+FormExperienceType.known  static field: List<FormExperienceType> (read)
+FormExperienceType.leadGeneration  static field: FormExperienceType (read)
+FormExperienceType.preferenceCollector  static field: FormExperienceType (read)
+FormExperienceType.wireName  field: String (read)
 Format  type : Enum
 Format.native  static field: Format (read)
 Format.value  field: String (read)
@@ -381,8 +398,9 @@ InteractiveExperience.tryFromJson  static method(dynamic raw) -> InteractiveExpe
 InteractiveExperience.type  field: String? (read)
 InteractiveExperienceCapability  type
 InteractiveExperienceCapability.availableAttributeKeys  field: List<StandardAttributeKey> (read)
-InteractiveExperienceCapability.new  constructor({required Iterable<StandardAttributeKey> availableAttributeKeys})
+InteractiveExperienceCapability.new  constructor({required Iterable<StandardAttributeKey> availableAttributeKeys, Iterable<FormExperienceType>? supportedTypes})
 InteractiveExperienceCapability.supported  field: bool (read)
+InteractiveExperienceCapability.supportedTypes  field: List<FormExperienceType>? (read)
 InteractiveExperienceCapability.toJson  method() -> Map<String, dynamic>
 InvalidURLError  type : APIError, Exception
 InvalidURLError.message  field: String (read)

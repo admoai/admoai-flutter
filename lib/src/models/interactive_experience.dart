@@ -7,6 +7,7 @@ library;
 
 import '../interactive/bridge_protocol.dart' show BridgeContract;
 import '../utils/boot_clock.dart';
+import 'form_experience.dart' show FormExperienceType;
 
 /// A standard attribute an app may be able to fill into a Lead Generation form.
 enum StandardAttributeKey {
@@ -62,19 +63,34 @@ class InteractiveExperienceCapability {
   /// Deduplicated, in [StandardAttributeKey] declaration order.
   final List<StandardAttributeKey> availableAttributeKeys;
 
+  /// The experience types the app opens, in [FormExperienceType.known] order,
+  /// or `null` when the app declared Lead Generation alone: the field is then
+  /// omitted and the engine reads lead forms only, as before the field existed.
+  final List<FormExperienceType>? supportedTypes;
+
   InteractiveExperienceCapability({
     required Iterable<StandardAttributeKey> availableAttributeKeys,
+    Iterable<FormExperienceType>? supportedTypes,
   })  : supported = true,
         availableAttributeKeys = List.unmodifiable(
           StandardAttributeKey.values
               .where(availableAttributeKeys.toSet().contains),
-        );
+        ),
+        supportedTypes = supportedTypes == null
+            ? null
+            : List.unmodifiable(
+                FormExperienceType.known.where(supportedTypes.toSet().contains),
+              );
 
   Map<String, dynamic> toJson() => {
         'supported': supported,
         'availableAttributeKeys': [
           for (final key in availableAttributeKeys) key.wireName,
         ],
+        if (supportedTypes != null)
+          'supportedTypes': [
+            for (final type in supportedTypes!) type.wireName,
+          ],
       };
 }
 

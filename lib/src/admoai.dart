@@ -20,6 +20,7 @@ import 'interactive/lead_form_host.dart';
 import 'interactive/lead_form_registry.dart';
 import 'interactive/secure_form_surface.dart';
 import 'models/interactive_experience.dart';
+import 'models/form_experience.dart';
 import 'utils/device_signals.dart';
 import 'utils/device_signals_state.dart';
 import 'view_beacon_ledger.dart';
@@ -498,6 +499,35 @@ class AdMoai {
     disposeAllLeadForms();
   }
 
+  bool _preferenceCollectorEnabled = false;
+
+  /// The survey API-version warning is said once per instance.
+  bool _surveyApiVersionWarned = false;
+
+  /// Declares that the app shows Preference Collector surveys. Until it is
+  /// called, requests say the app opens lead forms only (or nothing, without
+  /// [enableInteractiveExperiences]) and the engine never sends a survey. It
+  /// needs no value provider and leaves [enableInteractiveExperiences] as it
+  /// is: an app may declare surveys, lead forms, or both. Surveys are served
+  /// only on API version 2025-11-01.
+  void enablePreferenceCollector() {
+    _preferenceCollectorEnabled = true;
+    // Warm the device check, so the first request already knows the answer.
+    unawaited(_awaitSurfaceCheck());
+    // Form deadlines count foreground time only.
+    watchLeadFormForeground();
+  }
+
+  /// Withdraws [enablePreferenceCollector]: the next request no longer lists
+  /// surveys. Lead forms are unaffected.
+  void disablePreferenceCollector() {
+    _preferenceCollectorEnabled = false;
+  }
+
+  /// Whether the app declared surveys with [enablePreferenceCollector] and has
+  /// not withdrawn it.
+  bool get preferenceCollectorEnabled => _preferenceCollectorEnabled;
+
   final LeadFormRegistry _leadForms = LeadFormRegistry();
 
   /// Test seam: the native surface each controller drives (null = the real one).
@@ -529,7 +559,7 @@ class AdMoai {
   /// Asks the plugin, once, whether the device can host the form, so the
   /// synchronous capability check has an answer when a request is built.
   Future<void> _awaitSurfaceCheck() async {
-    if (_leadFormValueProvider == null ||
+    if ((_leadFormValueProvider == null && !_preferenceCollectorEnabled) ||
         !identical(_secureSurfaceAvailable, _deviceHostsSecureSurface)) {
       return;
     }
@@ -581,32 +611,55 @@ class AdMoai {
   /// The request extension for an opted-in app, or `null` (field omitted). Reads
   /// only the keys. A provider that throws advertises support with no keys; the
   /// exception is not logged because it could carry user data.
+  ///
+  /// Lead forms alone send today's object, with no `supportedTypes`. Once the
+  /// app declared surveys the object lists every type it opens; a survey-only
+  /// app lists surveys alone and offers no keys.
   InteractiveExperienceCapability? _interactiveExperienceCapability() {
     final provider = _leadFormValueProvider;
-    if (provider == null || !_canHostInteractiveExperience) return null;
-    Set<StandardAttributeKey> keys;
-    try {
-      keys = provider.availableKeys;
-    } catch (_) {
-      config.logger.fine(
-        'availableKeys threw; advertising support with no prefill keys',
-      );
-      keys = const <StandardAttributeKey>{};
+    if ((provider == null && !_preferenceCollectorEnabled) ||
+        !_canHostInteractiveExperience) {
+      return null;
     }
-    return InteractiveExperienceCapability(availableAttributeKeys: keys);
+    Set<StandardAttributeKey> keys = const <StandardAttributeKey>{};
+    if (provider != null) {
+      try {
+        keys = provider.availableKeys;
+      } catch (_) {
+        config.logger.fine(
+          'availableKeys threw; advertising support with no prefill keys',
+        );
+      }
+    }
+    return InteractiveExperienceCapability(
+      availableAttributeKeys: keys,
+      supportedTypes: _preferenceCollectorEnabled
+          ? [
+              if (provider != null) FormExperienceType.leadGeneration,
+              FormExperienceType.preferenceCollector,
+            ]
+          : null,
+    );
   }
 
   /// Lead Generation ads are version-routed like Journey: without
   /// [SDKConfig.apiVersion] the engine ignores the opt-in. Warn during
   /// integration.
   void _warnIfInteractiveExperienceWithoutApiVersion() {
-    if (_leadFormValueProvider == null || config.apiVersion != null) {
-      return;
+    if (config.apiVersion != null) return;
+    if (_leadFormValueProvider != null) {
+      config.logger.warning(
+        'Interactive experiences enabled but apiVersion is null; Lead '
+        'Generation ads are served only on 2025-11-01 or later.',
+      );
     }
-    config.logger.warning(
-      'Interactive experiences enabled but apiVersion is null; Lead '
-      'Generation ads are served only on 2025-11-01 or later.',
-    );
+    if (_preferenceCollectorEnabled && !_surveyApiVersionWarned) {
+      _surveyApiVersionWarned = true;
+      config.logger.warning(
+        'Preference Collector enabled but apiVersion is null; surveys are '
+        'served only on 2025-11-01.',
+      );
+    }
   }
 
   // Tracking
