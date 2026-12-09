@@ -249,4 +249,25 @@ void main() {
     expect(lead.state.value, isA<LeadFormDisposed>());
     expect(survey.state.value, isA<LeadFormIdle>());
   });
+
+  scenario(
+      'A change of signed-in user, or closing all forms, closes surveys too',
+      () async {
+    for (final signOut in [
+      (AdMoai sdk) => sdk.setUserConfig(id: 'user-b'),
+      (AdMoai sdk) => sdk.disposeAllLeadForms(),
+    ]) {
+      final t = build(leadForms: true, surveys: true);
+      t.sdk.setUserConfig(id: 'user-a');
+      final survey = t.sdk.createFormController(creativeWith(surveyJson()),
+          presentation: LeadFormPresentation.inline, host: FakeHost())!;
+      final lead = t.sdk.createLeadFormController(
+          creativeWith(leadFormDescriptorJson()),
+          presentation: LeadFormPresentation.inline,
+          host: FakeHost())!;
+      signOut(t.sdk);
+      expect(survey.state.value, isA<LeadFormDisposed>());
+      expect(lead.state.value, isA<LeadFormDisposed>());
+    }
+  });
 }

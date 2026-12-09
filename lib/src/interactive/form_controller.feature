@@ -59,3 +59,8 @@ Feature: Opening any form through the general form entry point
     Given an app with an open survey controller and an open lead form controller
     When it turns lead forms off
     Then the lead form controller is disposed and the survey controller is not
+
+  Scenario: A change of signed-in user, or closing all forms, closes surveys too
+    Given an app with an open survey controller and an open lead form controller for one user
+    When another user signs in, or the app closes all forms on sign-out
+    Then both controllers are disposed, so no one sees another person's saved answers
