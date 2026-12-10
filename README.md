@@ -2224,8 +2224,11 @@ Generation form, and returns the same `LeadFormController` as `createLeadFormCon
 `null`, never throws, when the creative's type was not declared, the device cannot host the form, or
 the creative has no usable form. **Do not show that creative.**
 
-From here a survey follows Lead Generation steps 3 to 8 (prewarm, the tap, states, closing, links)
-with the same `LeadFormView`, `LeadFormHost` and states, and these differences:
+The [Quick start](#quick-start)'s form screens open a survey unchanged. Declare surveys as in step 1
+and, in `LeadAd._start`, call `createFormController` where it calls `createLeadFormController`: the
+same arguments and the same controller. Everything else is the same code: prewarm, the tap, the
+loading UI with its Try again and Close, every state, closing and the links (Lead Generation steps 3
+to 8). The differences are these:
 
 - **No values.** Step 5 does not apply: the SDK asks your app for nothing and sends no prefill.
 - **Completion.** `LeadFormSubmitted.responseId` is the survey's receipt (`response_…`). It reads the same value as `leadId`; prefer `responseId` for surveys.
@@ -2233,71 +2236,18 @@ with the same `LeadFormView`, `LeadFormHost` and states, and these differences:
 
 ```dart
 import 'package:admoai/admoai.dart';
-import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
-/// Opens a served survey full screen. The route closes itself on every path.
-class SurveyHost implements LeadFormHost {
-  SurveyHost(this.navigator);
+/// The Quick start's controller call, for every form type the app declared.
+LeadFormController? formFor(AdMoai sdk, Creative creative,
+        LeadFormPresentation presentation, LeadFormHost host) =>
+    sdk.createFormController(creative, presentation: presentation, host: host);
 
-  final NavigatorState navigator;
-
-  @override
-  void onOpenExternalLink(
-          LeadFormController controller, LeadFormLinkPurpose purpose, Uri url) =>
-      launchUrl(url, mode: LaunchMode.externalApplication);
-
-  @override
-  void onRequestClose(LeadFormController controller) {
-    controller.setVisible(false);
-    navigator.pop();
-  }
-}
-
-Future<void> onSurveyTap(
-    BuildContext context, AdMoai sdk, Creative creative) async {
-  final navigator = Navigator.of(context);
-  final controller = sdk.createFormController(creative,
-      presentation: LeadFormPresentation.fullScreen,
-      host: SurveyHost(navigator));
-  if (controller == null) return; // Never shown: see step 2.
-
-  await controller.open();
-  final state = controller.state.value;
-  if (state is LeadFormExpired ||
-      state is LeadFormDisposed ||
-      (state is LeadFormFailed && !state.retryable)) {
-    await controller.dispose();
-    return; // Remove the ad or request a new one; no click.
-  }
-  sdk.fireClick(creative.tracking);
-
-  controller.setVisible(true);
-  await navigator.push(MaterialPageRoute<void>(
-    builder: (_) => Scaffold(
-      body: SafeArea(
-        child: ValueListenableBuilder<LeadFormState>(
-          valueListenable: controller.state,
-          builder: (_, state, view) => Stack(children: [
-            view!,
-            // Your loading UI, with its own Close, until the survey is visible.
-            if (state is! LeadFormVisible && state is! LeadFormSubmitting &&
-                state is! LeadFormSubmitted)
-              Center(
-                child: TextButton(
-                    onPressed: navigator.pop, child: const Text('Close')),
-              ),
-          ]),
-          child: LeadFormView(controller: controller),
-        ),
-      ),
-    ),
-  ));
-  controller.setVisible(false);
-  final receipt = controller.state.value;
-  if (receipt is LeadFormSubmitted) debugPrint('survey ${receipt.responseId}');
-  await controller.dispose();
-}
+/// The survey's receipt once it completed, or null before.
+String? surveyReceipt(LeadFormController controller) =>
+    switch (controller.state.value) {
+      LeadFormSubmitted(:final responseId) => responseId,
+      _ => null,
+    };
 ```
 
 ### What the SDK reports
