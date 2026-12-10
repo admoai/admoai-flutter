@@ -76,7 +76,8 @@ class LeadFormController {
         _session = BridgeSession(
             instanceId: descriptor.formInstanceId,
             channel: channel,
-            contract: contract) {
+            contract: contract,
+            receiptKey: _receiptKeyOf(descriptor)) {
     // A survey ends itself at its deadline, so the app hears it before a tap
     // and stops showing the creative (as on iOS and Android). A Lead
     // Generation form keeps checking on open() and retry() only.
@@ -101,15 +102,17 @@ class LeadFormController {
     _foreground.removeListener(listener);
   }
 
-  /// An activation that was sent and then undone (a reload or a load failure
-  /// before `activated`) puts the survey's own deadline back in force.
-  void _resumeExpiry() {
-    if (!_isSurvey || _disposed || _ended || _expiryTimer != null) return;
-    _armExpiry();
-  }
+  /// Whether the survey's own deadline still applies: until the page reported
+  /// it activated. An activation on the wire is waited for (its own deadline
+  /// bounds it); one that failed or was undone leaves the deadline in force.
+  bool get _expiryApplies => !_disposed && !_ended && !_activatedReceived;
 
   void _checkExpiryOnReturn() {
-    if (!_foreground.value || _disposed || _ended || _activateSent) return;
+    if (!_foreground.value ||
+        !_expiryApplies ||
+        _state.value is LeadFormActivating) {
+      return;
+    }
     if (_expired()) {
       _expire();
     } else {
@@ -444,17 +447,22 @@ class LeadFormController {
   void _armExpiry() {
     _expiryTimer?.cancel();
     final left = _untilExpiry();
+    // Held weakly, like the foreground listener: a pending timer never keeps
+    // a survey the app dropped from being collected.
+    final self = WeakReference(this);
     _expiryTimer = _timer(
         left < const Duration(seconds: 1) ? const Duration(seconds: 1) : left,
-        () {
-      _expiryTimer = null;
-      if (_disposed || _ended || _activateSent) return;
-      if (_expired()) {
-        _expire();
-      } else {
-        _armExpiry();
-      }
-    });
+        () => self.target?._onExpiryTimer());
+  }
+
+  void _onExpiryTimer() {
+    _expiryTimer = null;
+    if (!_expiryApplies) return;
+    if (_state.value is! LeadFormActivating && _expired()) {
+      _expire();
+    } else {
+      _armExpiry();
+    }
   }
 
   /// The preparation passed its deadline: the page holds a token that can no
@@ -652,9 +660,9 @@ class LeadFormController {
     _session = BridgeSession(
         instanceId: _descriptor.formInstanceId,
         channel: _channel,
-        contract: _contract);
+        contract: _contract,
+        receiptKey: _receiptKeyOf(_descriptor));
     _activateSent = false;
-    _resumeExpiry();
     _activatedReceived = false;
     _submittedReceived = false;
     _visibleOnWire = false;
@@ -803,12 +811,9 @@ class LeadFormController {
       case 'submit_failed':
         if (_state.value is LeadFormSubmitting) _set(const LeadFormVisible());
       case 'submitted':
-        // A survey's receipt is a response id, a lead form's a lead id: the
-        // other one is refused and the form stays where it is.
-        final receipt = payload[_isSurvey ? 'responseId' : 'leadId'] as String?;
-        if (receipt == null) {
-          _log('Form submission refused: the receipt is of another kind');
-        } else if (_isVisibleState()) {
+        // The session accepted only this form's kind of receipt.
+        final receipt = payload[_receiptKeyOf(_descriptor)] as String;
+        if (_isVisibleState()) {
           _submittedReceived = true;
           _set(LeadFormSubmitted(receipt,
               DateTime.parse(payload['submittedAt'] as String).toUtc()));
@@ -838,7 +843,6 @@ class LeadFormController {
       // preparation over.
       if (_state.value is LeadFormActivating) _pendingOpen = true;
       _activateSent = false;
-      _resumeExpiry();
       // The page reloaded by itself, so when that load started is unknown:
       // never report a duration from an earlier load.
       _formLoadStart = null;
@@ -1331,3 +1335,10 @@ bool leadFormCountsAsHidden(LeadFormController controller) =>
     !controller._everVisible &&
     // A failed form frees its place, as on iOS and Android.
     controller._state.value is! LeadFormFailed;
+
+/// The `submitted` field that is a form's receipt: a survey's response id, a
+/// Lead Generation form's lead id.
+String _receiptKeyOf(FormExperience descriptor) =>
+    identical(descriptor.type, FormExperienceType.preferenceCollector)
+        ? 'responseId'
+        : 'leadId';

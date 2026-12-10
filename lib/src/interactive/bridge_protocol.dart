@@ -432,6 +432,7 @@ class BridgeSession {
     required this.instanceId,
     required this.channel,
     BridgeContract? contract,
+    this.receiptKey = 'leadId',
   }) : contract = contract ?? BridgeContract.shipped {
     if (!this.contract.instanceIdPattern.hasMatch(instanceId) ||
         !this.contract.channelPattern.hasMatch(channel)) {
@@ -442,6 +443,12 @@ class BridgeSession {
   final String instanceId;
   final String channel;
   final BridgeContract contract;
+
+  /// The `submitted` field that is this form's receipt: `leadId` for a Lead
+  /// Generation form, `responseId` for a survey. A receipt of the other kind
+  /// is refused before it answers the open submission, so the right one can
+  /// still follow.
+  final String receiptKey;
 
   final Set<String> _exchanged = {};
   int _bridgeReadyCount = 0;
@@ -507,6 +514,9 @@ class BridgeSession {
     }
     if (!_afterSatisfied(spec)) {
       return const BridgeRefused(BridgeRefusal.outOfOrder);
+    }
+    if (type == 'submitted' && payload[receiptKey] == null) {
+      return const BridgeRefused(BridgeRefusal.badPayload);
     }
     if (type == 'submitting') {
       _openSubmissions++;

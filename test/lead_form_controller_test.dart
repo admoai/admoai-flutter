@@ -1837,6 +1837,15 @@ void main() {
     }));
     expect(survey.state, isA<LeadFormSubmitting>());
     expect(lead.state, isA<LeadFormSubmitting>());
+
+    // The refused receipt did not answer the submission: the right one does.
+    survey.say('submitted');
+    lead.say('submitted');
+    expect(survey.state, isA<LeadFormSubmitted>());
+    expect((survey.state as LeadFormSubmitted).responseId,
+        'response_01KG000000000000000000R001');
+    expect(lead.state, isA<LeadFormSubmitted>());
+    expect((lead.state as LeadFormSubmitted).leadId, startsWith('lead_'));
   });
 
   scenario(
@@ -1868,23 +1877,28 @@ void main() {
     expect(r.state, isA<LeadFormVisible>());
   });
 
-  scenario(
-      'a new activation replaces the step URLs and keeps the steps already reported',
+  scenario('a new activation replaces the step URLs the page sent before',
       () async {
-    final r = await surveyVisible();
-    r.say('step_event');
-    r.say('event', {'name': 'form_stage_reach', 'stepId': step1});
-    // The page's own recovery: a retryable failure, then a new activation.
-    r.say('fatal_error', {'errorCode': 'temporary_failure', 'retryable': true});
-    await r.controller.retry();
+    final r = await surveyPrepared();
+    await r.controller.open();
     r.say('activated');
-    r.say('step_event', {
-      'stepId': step1,
-      'url': 'https://api.tenant.example.invalid/v1/tracking/events?t=NEW',
-    });
+    r.say('step_event', {'stepId': step1, 'url': '${stepUrl(r)}&t=OLD1'});
+    leadFormViewOnScreen(r.controller, true);
+
+    // Not shown in time: a retryable failure the page recovers from by itself.
+    r.timers.advance(30000);
+    expect(r.state, isA<LeadFormFailed>());
+    expect((r.state as LeadFormFailed).retryable, isTrue);
+    r.say('activated');
+    expect(r.state, isA<LeadFormReadyToShow>());
+    r.say('step_event', {'stepId': step1, 'url': '${stepUrl(r)}&t=NEW1'});
+
+    r.controller.setVisible(true);
+    expect(r.state, isA<LeadFormVisible>());
     r.say('event', {'name': 'form_stage_reach', 'stepId': step1});
-    expect(r.fired.where((u) => u.contains('FORM_STAGE_REACH')), hasLength(1));
-    expect(r.fired.where((u) => u.contains('t=NEW')), isEmpty);
+    r.say('event', {'name': 'form_stage_reach', 'stepId': step1});
+    expect(r.fired.where((u) => u.contains('t=NEW1')), hasLength(1));
+    expect(r.fired.where((u) => u.contains('t=OLD1')), isEmpty);
   });
 
   scenario('a lead form ignores step messages', () async {
@@ -1990,6 +2004,28 @@ void main() {
     // The page reloads before `activated`: the activation is undone, and the
     // survey's deadline applies again without another tap.
     r.say('bridge_ready');
+    r.timers.advance(1000);
+    expect(r.state, isA<LeadFormExpired>());
+  });
+
+  scenario(
+      'a survey whose activation failed at its deadline still ends by itself',
+      () async {
+    var now = beforeExpiry;
+    final r = surveyRig(clock: () => now);
+    await r.controller.prepare();
+    r.say('bridge_ready');
+    r.say('prepared');
+    r.timers.advance(const Duration(minutes: 15).inMilliseconds - 1000);
+    now = afterExpiry.subtract(const Duration(minutes: 5, seconds: 1));
+    await r.controller.open();
+    now = afterExpiry;
+    r.timers.advance(1000);
+    expect(r.state, isA<LeadFormActivating>());
+
+    r.say('prepare_failed',
+        {'errorCode': 'temporary_failure', 'retryable': true});
+    expect(r.state, const LeadFormFailed('temporary_failure', true));
     r.timers.advance(1000);
     expect(r.state, isA<LeadFormExpired>());
   });

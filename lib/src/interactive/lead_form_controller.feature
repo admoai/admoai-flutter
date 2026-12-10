@@ -377,6 +377,7 @@ Feature: An app prepares and opens a Lead Generation form through one controller
     Given a visible survey that is submitting, and a visible lead form that is submitting
     When the survey reports a lead id and the lead form reports a response id
     Then neither is submitted and both are still submitting
+    And when each then reports a receipt of its own kind, each is submitted with it
 
   Scenario: each step reached is reported once with the URL its step event carried
     Given a visible survey whose page sent the URL of its first step, then that step again with another URL
@@ -388,10 +389,10 @@ Feature: An app prepares and opens a Lead Generation form through one controller
     When the page reports reaching another step
     Then nothing is fired and the survey is still visible
 
-  Scenario: a new activation replaces the step URLs and keeps the steps already reported
-    Given a visible survey that reported its first step
-    When the page recovers, is activated again and sends a new URL for that step, then reports the step again
-    Then the step is not reported a second time
+  Scenario: a new activation replaces the step URLs the page sent before
+    Given an activated survey whose page sent a URL for its first step, and that was not shown in time
+    When the page recovers, is activated again and sends a new URL for that step, and the survey is shown and reports the step twice
+    Then the step fires once, with the URL of the new activation, never the replaced one
 
   Scenario: a lead form ignores step messages
     Given a visible lead form
@@ -416,6 +417,11 @@ Feature: An app prepares and opens a Lead Generation form through one controller
   Scenario: a survey whose activation was undone at its deadline still ends by itself
     Given a served survey the viewer tapped just before its deadline, still activating when the deadline passes
     When its page reloads before the survey opened, and nobody taps again
+    Then the survey is expired without a tap
+
+  Scenario: a survey whose activation failed at its deadline still ends by itself
+    Given a served survey the viewer tapped just before its deadline, still activating when the deadline passes
+    When the page reports the activation failed, retryably, and nobody taps again
     Then the survey is expired without a tap
 
   Scenario: a survey that ended by its deadline stops watching the app come back
