@@ -116,8 +116,8 @@ void main() {
     _fails({'templateKey': 'card', 'somethingFromSchemaVersion5': true});
   });
 
-  test('the runner refuses every schemaVersion but 6, 7, 8 and 9', () {
-    expect(supportedSchemaVersions, equals({6, 7, 8, 9}));
+  test('the runner refuses every schemaVersion but 6 to 10', () {
+    expect(supportedSchemaVersions, equals({6, 7, 8, 9, 10}));
   });
 
   test('a scenario key the runner does not execute is known or fails', () {

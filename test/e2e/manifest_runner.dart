@@ -26,8 +26,9 @@ import 'journey_e2e_harness.dart';
 
 /// The manifest `schemaVersion`s this runner executes. 7 is 6 plus `request.interactiveExperience`
 /// (@admoai/sdk-scenarios 4.0.0); 8 adds `expect.creative.interactiveExperience` (4.1.0); 9 adds
-/// `latencyPair` on a live scenario (4.3.0).
-const supportedSchemaVersions = {6, 7, 8, 9};
+/// `latencyPair` on a live scenario (4.3.0); 10 adds `request.interactiveExperience.supportedTypes`
+/// (4.6.0).
+const supportedSchemaVersions = {6, 7, 8, 9, 10};
 
 /// Throws a [StateError] naming the fix when [schemaVersion] is not one this runner executes.
 void requireSupportedSchemaVersion(Object? schemaVersion) {
@@ -36,7 +37,7 @@ void requireSupportedSchemaVersion(Object? schemaVersion) {
     'scenarios.json is schemaVersion $schemaVersion; this runner knows schemaVersion '
     '${(supportedSchemaVersions.toList()..sort()).join(' and ')} (the live expect.creative keys metadata, templateKey, contentKeys, '
     'styleIn, journeyStageKey, slides and clickKeys, and slideTracking on a live scenario; request.device and a request.custom[].value that is a list of strings; '
-    'and, from schemaVersion 7, request.interactiveExperience sent through the Lead Generation opt-in, from schemaVersion 8 expect.creative.interactiveExperience, and from schemaVersion 9 latencyPair); fixtureScenarios and their slideTracking run as unit tests in '
+    'and, from schemaVersion 7, request.interactiveExperience sent through the Lead Generation opt-in, from schemaVersion 8 expect.creative.interactiveExperience, and from schemaVersion 9 latencyPair, from schemaVersion 10 request.interactiveExperience.supportedTypes sent through the per-type declarations); fixtureScenarios and their slideTracking run as unit tests in '
     'test/fixture_scenarios_test.dart',
   );
 }
@@ -273,6 +274,7 @@ Future<void> _run(Map<String, dynamic> entry, List<String> notes) async {
     }
   } finally {
     driver.sdk.disableInteractiveExperiences();
+    driver.sdk.disablePreferenceCollector();
     AdMoai.secureSurfaceAvailableForTesting = null;
     driver.dispose();
   }
@@ -828,7 +830,11 @@ const knownDistanceKeys = {
 };
 const knownBoundsKeys = {'north', 'south', 'east', 'west'};
 const knownDeviceKeys = {'carrier', 'category'};
-const knownInteractiveExperienceKeys = {'supported', 'availableAttributeKeys'};
+const knownInteractiveExperienceKeys = {
+  'supported',
+  'availableAttributeKeys',
+  'supportedTypes', // schemaVersion 10
+};
 
 /// Top-level `expect` keys this interpreter executes.
 const knownExpectKeys = {
@@ -992,7 +998,29 @@ List<String> _interactiveExperienceProblems(
       }
     }
   }
+  if (ie.containsKey('supportedTypes')) {
+    final types = ie['supportedTypes'];
+    if (types is! List ||
+        types.isEmpty ||
+        types.any((t) => FormExperienceType.fromWire(t) == null)) {
+      problems.add(
+          'request.interactiveExperience.supportedTypes is a non-empty list of experience types the SDK knows (got $types)');
+    } else if (!types.contains(FormExperienceType.leadGeneration.wireName) &&
+        keys is List &&
+        keys.isNotEmpty) {
+      problems.add(
+          'request.interactiveExperience.availableAttributeKeys is empty when supportedTypes leaves out lead_generation: only the lead form opt-in carries keys (got $keys)');
+    }
+  }
   return problems;
+}
+
+/// The experience types a scenario declares: `supportedTypes`, or lead forms alone when it is
+/// absent (the request every app in the field sent before schemaVersion 10).
+Set<FormExperienceType> _scenarioSupportedTypes(Map ie) {
+  final types = ie['supportedTypes'];
+  if (types == null) return {FormExperienceType.leadGeneration};
+  return {for (final t in types as List) FormExperienceType.fromWire(t)!};
 }
 
 class _ManifestKeysProvider implements LeadFormValueProvider {
@@ -1008,13 +1036,15 @@ class _ManifestKeysProvider implements LeadFormValueProvider {
       const <StandardAttributeKey, String>{};
 }
 
-/// Applies a scenario's `request.interactiveExperience` through the SDK's public opt-in
-/// (`enableInteractiveExperiences`), never as raw JSON. Absent does nothing. A shape or key the SDK
+/// Applies a scenario's `request.interactiveExperience` through the SDK's public per-type
+/// declarations (`enableInteractiveExperiences` for lead forms, `enablePreferenceCollector` for
+/// surveys, as `supportedTypes` lists them), never as raw JSON. Absent does nothing. A shape or key the SDK
 /// does not know throws a [StateError]: a claim is never silently dropped.
 ///
 /// This SDK version has no form surface yet, so the opt-in never advertises on its own; the runner
 /// proves the wire through the public API. The caller resets it with
-/// `disableInteractiveExperiences()` and `AdMoai.secureSurfaceAvailableForTesting = null`.
+/// `disableInteractiveExperiences()`, `disablePreferenceCollector()` and
+/// `AdMoai.secureSurfaceAvailableForTesting = null`.
 void applyScenarioInteractiveExperience(AdMoai sdk, Object? ie) {
   if (ie == null) return;
   final problems = _interactiveExperienceProblems(
@@ -1032,8 +1062,14 @@ void applyScenarioInteractiveExperience(AdMoai sdk, Object? ie) {
       .cast<String>()
       .map((k) => StandardAttributeKey.fromWire(k)!)
       .toSet();
+  final types = _scenarioSupportedTypes(ie);
   AdMoai.secureSurfaceAvailableForTesting = () => true;
-  sdk.enableInteractiveExperiences(_ManifestKeysProvider(keys));
+  if (types.contains(FormExperienceType.leadGeneration)) {
+    sdk.enableInteractiveExperiences(_ManifestKeysProvider(keys));
+  }
+  if (types.contains(FormExperienceType.preferenceCollector)) {
+    sdk.enablePreferenceCollector();
+  }
 }
 
 /// Applies a scenario's `request.device` as the app's MANUAL device config, through the SDK's own
