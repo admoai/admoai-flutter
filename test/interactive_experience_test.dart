@@ -201,6 +201,29 @@ void main() {
     expect(t.logs.where((r) => r.level >= Level.WARNING), isEmpty);
   });
 
+  scenario(
+      'The opt-in reads as on right after enabling, while the device check is pending',
+      () async {
+    final t = build(provider: _Provider(const {}), surface: false);
+    AdMoai.secureSurfaceAvailableForTesting = null;
+    LeadFormSurface.resetSupportForTesting();
+    expect(t.sdk.interactiveExperiencesEnabled, isTrue);
+    LeadFormSurface.setSupportedForTesting(false);
+    expect(t.sdk.interactiveExperiencesEnabled, isFalse);
+    LeadFormSurface.resetSupportForTesting();
+  });
+
+  scenario('The opt-in reads as off on a device that cannot host the form',
+      () async {
+    final t = build(provider: _Provider(const {}), surface: false);
+    // The device check has answered: this device cannot host the form.
+    LeadFormSurface.setSupportedForTesting(false);
+    expect(t.sdk.interactiveExperiencesEnabled, isFalse);
+    LeadFormSurface.resetSupportForTesting();
+    AdMoai.secureSurfaceAvailableForTesting = () => true;
+    expect(t.sdk.interactiveExperiencesEnabled, isTrue);
+  });
+
   scenario('Each creative carries its own experience', () async {
     final creatives = await decode(responseWith([
       [creativeJson(descriptor()), creativeJson()],

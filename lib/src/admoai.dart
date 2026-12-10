@@ -495,9 +495,11 @@ class AdMoai {
   }
 
   /// Whether the app opted in with [enableInteractiveExperiences] and has not
-  /// withdrawn it. Requests advertise Lead Generation only when this is true
-  /// and the device can host the form.
-  bool get interactiveExperiencesEnabled => _leadFormValueProvider != null;
+  /// withdrawn it, and this device is not known to be unable to host the
+  /// secure form view (as on iOS and Android; the device check answers once,
+  /// shortly after the opt-in).
+  bool get interactiveExperiencesEnabled =>
+      _leadFormValueProvider != null && !_knownUnableToHost;
 
   /// The next request carries no `interactiveExperience` (or, with surveys
   /// declared, lists surveys alone).
@@ -535,9 +537,11 @@ class AdMoai {
     _disposeForms(FormExperienceType.preferenceCollector);
   }
 
-  /// Whether the app declared surveys with [enablePreferenceCollector] and has
-  /// not withdrawn it.
-  bool get preferenceCollectorEnabled => _preferenceCollectorEnabled;
+  /// Whether the app declared surveys with [enablePreferenceCollector], has not
+  /// withdrawn it, and this device is not known to be unable to host the
+  /// secure form view.
+  bool get preferenceCollectorEnabled =>
+      _preferenceCollectorEnabled && !_knownUnableToHost;
 
   final LeadFormRegistry _leadForms = LeadFormRegistry();
 
@@ -569,6 +573,14 @@ class AdMoai {
   /// exists. An app on a device that cannot host it never advertises support,
   /// so it is never served an ad it cannot open.
   bool get _canHostInteractiveExperience => _secureSurfaceAvailable();
+
+  /// Whether the device is known to be unable to host the form. While the
+  /// plugin's one answer is pending this is false, so reading an opt-in right
+  /// after enabling it says what the app declared.
+  bool get _knownUnableToHost =>
+      identical(_secureSurfaceAvailable, _deviceHostsSecureSurface)
+          ? LeadFormSurface.isKnownUnsupported
+          : !_secureSurfaceAvailable();
 
   /// Asks the plugin, once, whether the device can host the form, so the
   /// synchronous capability check has an answer when a request is built.

@@ -6,6 +6,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
+import 'qa_touch_overlay.dart';
+
 /// The placement the Lead Generation QA round requests:
 /// `--dart-define=QA_PLACEMENT=<key>` names the test organization's placement
 /// in the environment `ADMOAI_BASE_URL` points at. The default is the local
@@ -16,6 +18,13 @@ const String qaPlacementKey = String.fromEnvironment(
 );
 
 /// Fixed values the "Prefill" switch offers, so a run can be compared by eye.
+/// `--dart-define=QA_SURVEYS=off` starts the screen with surveys undeclared
+/// (the app sends today's lead-only request); on by default.
+const bool qaSurveysOn = String.fromEnvironment('QA_SURVEYS') != 'off';
+
+/// `--dart-define=QA_TOUCHES=off` hides the tap marks; on by default.
+const bool qaTouchesOn = String.fromEnvironment('QA_TOUCHES') != 'off';
+
 const Map<StandardAttributeKey, String> qaPrefillValues = {
   StandardAttributeKey.fullName: 'Alex Rider',
   StandardAttributeKey.email: 'alex@example.invalid',
@@ -52,6 +61,11 @@ class LeadGenQaApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
+        // Every tap is marked on screen, so a recording of a scripted run
+        // shows what each step acted on (QA_TOUCHES=off hides the marks).
+        builder: (context, child) => qaTouchesOn
+            ? QaTouchOverlay(child: child ?? const SizedBox.shrink())
+            : child ?? const SizedBox.shrink(),
         home: LeadGenQaScreen(sdk: sdk, baseUrl: baseUrl),
       );
 }
@@ -73,6 +87,9 @@ class _LeadGenQaScreenState extends State<LeadGenQaScreen>
     implements LeadFormHost {
   bool _prefill = true;
   bool _optIn = true;
+
+  // The survey declaration (Preference Collector), as the README's one line.
+  bool _surveys = qaSurveysOn;
 
   bool _requesting = false;
   bool _requested = false;
@@ -114,12 +131,28 @@ class _LeadGenQaScreenState extends State<LeadGenQaScreen>
   /// Declares (or withdraws) the Lead Generation opt-in with the provider the
   /// switches describe. A new provider closes the forms opened with the old one.
   void _applyOptIn() {
+    _applyLeadOptIn();
+    _applySurveys();
+  }
+
+  /// The Lead Generation opt-in and its prefill. Replacing the provider closes
+  /// open lead forms, so the surveys switch never calls this.
+  void _applyLeadOptIn() {
     if (_optIn) {
       widget.sdk.enableInteractiveExperiences(
         QaPrefillProvider(prefill: _prefill),
       );
     } else {
       widget.sdk.disableInteractiveExperiences();
+    }
+  }
+
+  /// The survey declaration only: open lead forms stay open.
+  void _applySurveys() {
+    if (_surveys) {
+      widget.sdk.enablePreferenceCollector();
+    } else {
+      widget.sdk.disablePreferenceCollector();
     }
   }
 
@@ -144,7 +177,7 @@ class _LeadGenQaScreenState extends State<LeadGenQaScreen>
   }
 
   LeadFormController? _newController(Creative creative) =>
-      widget.sdk.createLeadFormController(
+      widget.sdk.createFormController(
         creative,
         presentation: LeadFormPresentation.fullScreen,
         host: this,
@@ -171,7 +204,7 @@ class _LeadGenQaScreenState extends State<LeadGenQaScreen>
       final decision = response.body.data?.firstOrNull;
       if (decision != null && !decision.isNoAd) {
         for (final candidate in decision.creatives ?? const <Creative>[]) {
-          if (candidate.interactiveExperience is LeadGenerationExperience) {
+          if (candidate.formExperience != null) {
             creative = candidate;
             break;
           }
@@ -183,6 +216,9 @@ class _LeadGenQaScreenState extends State<LeadGenQaScreen>
     if (!mounted) return;
     LeadFormController? controller;
     if (creative != null) controller = _newController(creative);
+    // A form this app cannot open (its type no longer declared, or no secure
+    // view) is never shown or counted: the README's rule.
+    if (controller == null) creative = null;
     if (controller != null) _adopt(controller);
     setState(() {
       _requesting = false;
@@ -356,7 +392,16 @@ class _LeadGenQaScreenState extends State<LeadGenQaScreen>
             value: _optIn,
             onChanged: (value) => setState(() {
               _optIn = value;
-              _applyOptIn();
+              _applyLeadOptIn();
+            }),
+          ),
+          SwitchListTile(
+            key: const Key('qa-surveys'),
+            title: const Text('Surveys declared'),
+            value: _surveys,
+            onChanged: (value) => setState(() {
+              _surveys = value;
+              _applySurveys();
             }),
           ),
           const SizedBox(height: 8),

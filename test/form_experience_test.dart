@@ -190,6 +190,13 @@ void main() {
     expect(t.sdk.interactiveExperiencesEnabled, isTrue);
   });
 
+  scenario(
+      'The survey declaration reads as off on a device that cannot host the form',
+      () async {
+    final t = build(surveys: true, surface: false);
+    expect(t.sdk.preferenceCollectorEnabled, isFalse);
+  });
+
   scenario('The app can read back whether it declared surveys', () async {
     final t = build(surveys: true);
     final before = t.sdk.preferenceCollectorEnabled;
