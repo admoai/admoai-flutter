@@ -76,7 +76,49 @@ class LeadFormController {
         _session = BridgeSession(
             instanceId: descriptor.formInstanceId,
             channel: channel,
-            contract: contract);
+            contract: contract,
+            receiptKey: _receiptKeyOf(descriptor)) {
+    // A survey ends itself at its deadline, so the app hears it before a tap
+    // and stops showing the creative (as on iOS and Android). A Lead
+    // Generation form keeps checking on open() and retry() only.
+    if (_isSurvey) {
+      _armExpiry();
+      // Timers may not run while the app is in the background: the deadline
+      // is real time, so it is checked again on return. The process-wide
+      // notifier holds this controller weakly, so a controller the app drops
+      // without dispose() can still be collected and its view destroyed.
+      final self = WeakReference(this);
+      _returnListener = () => self.target?._checkExpiryOnReturn();
+      _foreground.addListener(_returnListener!);
+    }
+  }
+
+  VoidCallback? _returnListener;
+
+  void _stopReturnListener() {
+    final listener = _returnListener;
+    if (listener == null) return;
+    _returnListener = null;
+    _foreground.removeListener(listener);
+  }
+
+  /// Whether the survey's own deadline still applies: until the page reported
+  /// it activated. An activation on the wire is waited for (its own deadline
+  /// bounds it); one that failed or was undone leaves the deadline in force.
+  bool get _expiryApplies => !_disposed && !_ended && !_activatedReceived;
+
+  void _checkExpiryOnReturn() {
+    if (!_foreground.value ||
+        !_expiryApplies ||
+        _state.value is LeadFormActivating) {
+      return;
+    }
+    if (_expired()) {
+      _expire();
+    } else {
+      _armExpiry();
+    }
+  }
 
   static int _nextId = 0;
 
@@ -159,6 +201,13 @@ class LeadFormController {
   // answered: the answer goes straight into the prefill message.
   Set<StandardAttributeKey> _requested = const <StandardAttributeKey>{};
   Map<String, String> _authorizedEvents = const <String, String>{};
+
+  // A survey's form_stage_reach URL per step id, from its step_event messages
+  // since the last `activated` (which replaces the table).
+  Map<String, String> _stepUrls = <String, String>{};
+
+  bool get _isSurvey =>
+      identical(_descriptor.type, FormExperienceType.preferenceCollector);
   final Set<String> _fired = <String>{};
 
   /// When the latest load of the page started, until the page answered
@@ -323,10 +372,14 @@ class LeadFormController {
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
+    _expiryTimer?.cancel();
+    _expiryTimer = null;
+    _stopReturnListener();
     _endLookup();
     _clearDeadline();
     _requested = const <StandardAttributeKey>{};
     _authorizedEvents = const <String, String>{};
+    _stepUrls = <String, String>{};
     _registry?.remove(this);
     String? farewell;
     if (_session.bridgeReadyCount > 0 &&
@@ -373,9 +426,51 @@ class LeadFormController {
             .isBefore(_descriptor.expiresAt);
   }
 
+  Timer? _expiryTimer;
+
+  /// How long until the preparation's deadline, by the same clocks as
+  /// [_expired]: whichever runs out first.
+  Duration _untilExpiry() {
+    final stamp = _deadlineStamp;
+    final offset = stamp?.serverOffset ?? Duration.zero;
+    var left = _descriptor.expiresAt.difference(_clock().toUtc().add(offset));
+    final now = _monotonic();
+    final deadline = stamp?.monotonic;
+    if (deadline != null && now != null && deadline - now < left) {
+      left = deadline - now;
+    }
+    return left;
+  }
+
+  /// Ends a survey not yet activated when its deadline passes. Re-checks on
+  /// firing, since the device clock may have moved meanwhile.
+  void _armExpiry() {
+    _expiryTimer?.cancel();
+    final left = _untilExpiry();
+    // Held weakly, like the foreground listener: a pending timer never keeps
+    // a survey the app dropped from being collected.
+    final self = WeakReference(this);
+    _expiryTimer = _timer(
+        left < const Duration(seconds: 1) ? const Duration(seconds: 1) : left,
+        () => self.target?._onExpiryTimer());
+  }
+
+  void _onExpiryTimer() {
+    _expiryTimer = null;
+    if (!_expiryApplies) return;
+    if (_state.value is! LeadFormActivating && _expired()) {
+      _expire();
+    } else {
+      _armExpiry();
+    }
+  }
+
   /// The preparation passed its deadline: the page holds a token that can no
   /// longer activate, so it is destroyed and its hidden place freed.
   void _expire() {
+    _expiryTimer?.cancel();
+    _expiryTimer = null;
+    _stopReturnListener();
     _pendingOpen = false;
     _endLookup();
     _clearDeadline();
@@ -565,7 +660,8 @@ class LeadFormController {
     _session = BridgeSession(
         instanceId: _descriptor.formInstanceId,
         channel: _channel,
-        contract: _contract);
+        contract: _contract,
+        receiptKey: _receiptKeyOf(_descriptor));
     _activateSent = false;
     _activatedReceived = false;
     _submittedReceived = false;
@@ -715,11 +811,15 @@ class LeadFormController {
       case 'submit_failed':
         if (_state.value is LeadFormSubmitting) _set(const LeadFormVisible());
       case 'submitted':
+        // The session accepted only this form's kind of receipt.
+        final receipt = payload[_receiptKeyOf(_descriptor)] as String;
         if (_isVisibleState()) {
           _submittedReceived = true;
-          _set(LeadFormSubmitted(payload['leadId'] as String,
+          _set(LeadFormSubmitted(receipt,
               DateTime.parse(payload['submittedAt'] as String).toUtc()));
         }
+      case 'step_event':
+        _onStepEvent(payload);
       case 'request_external_url':
         _onExternalUrl(payload);
       case 'event':
@@ -810,8 +910,18 @@ class LeadFormController {
     if (_state.value is! LeadFormActivating && !recovering) return;
     _clearDeadline();
     if (recovering) _set(const LeadFormActivating());
+    // The page must run the kind of form the creative carries: a survey page
+    // for a lead descriptor (or the reverse) is never shown.
+    final formType = payload['formType'] as String? ??
+        FormExperienceType.leadGeneration.wireName;
+    if (formType != _descriptor.type.wireName) {
+      _log('Form refused: the page runs another kind of form');
+      _failTerminal('bridge_error');
+      return;
+    }
     _activatedReceived = true;
     _activation = payload;
+    _stepUrls = <String, String>{};
     _requested = {
       for (final name in (payload['requestedAttributeKeys'] as List))
         if (StandardAttributeKey.fromWire(name as String) case final key?) key,
@@ -820,7 +930,22 @@ class LeadFormController {
       for (final e in (payload['events'] as List))
         (e as Map)['name'] as String: e['url'] as String,
     };
+    if (_isSurvey) {
+      // A survey asks the app for no values and exchanges no prefill: it is
+      // ready as soon as it is activated.
+      _requested = const <StandardAttributeKey>{};
+      _enterReadyToShow();
+      return;
+    }
     _startPrefill();
+  }
+
+  /// A survey's step URL. Dropped for a lead form, before activation, or for a
+  /// step already known.
+  void _onStepEvent(Map<String, Object?> payload) {
+    if (!_isSurvey || !_activatedReceived) return;
+    final stepId = payload['stepId'] as String;
+    _stepUrls.putIfAbsent(stepId, () => payload['url'] as String);
   }
 
   /// Ends a lookup in flight: whatever it answers later is discarded.
@@ -890,6 +1015,15 @@ class LeadFormController {
   /// event name may be logged, never the URL.
   void _onEvent(Map<String, Object?> payload) {
     final name = payload['name'] as String;
+    if (name == 'form_stage_reach') {
+      // Once per step and form instance, with the URL the step's step_event
+      // carried; the SDK never adds the step to a URL. Unknown steps and lead
+      // forms are dropped, never fatal.
+      final stepId = payload['stepId'] as String;
+      final stepUrl = _isSurvey ? _stepUrls[stepId] : null;
+      if (stepUrl != null) _fireAuthorized('form_stage_reach:$stepId', stepUrl);
+      return;
+    }
     final url = _authorizedEvents[name];
     if (url == null) return;
     if (name == 'website_cta_click' && !_websiteLinkHanded) {
@@ -1201,3 +1335,10 @@ bool leadFormCountsAsHidden(LeadFormController controller) =>
     !controller._everVisible &&
     // A failed form frees its place, as on iOS and Android.
     controller._state.value is! LeadFormFailed;
+
+/// The `submitted` field that is a form's receipt: a survey's response id, a
+/// Lead Generation form's lead id.
+String _receiptKeyOf(FormExperience descriptor) =>
+    identical(descriptor.type, FormExperienceType.preferenceCollector)
+        ? 'responseId'
+        : 'leadId';

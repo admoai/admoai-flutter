@@ -42,13 +42,13 @@ Feature: Opening any form through the general form entry point
 
   Scenario: A survey asks the app for no values
     Given a survey controller in an app that declared surveys and has no value provider
-    When the survey opens and asks for attribute keys
-    Then the form receives an empty prefill and is ready to show
+    When the survey opens
+    Then the app is asked for nothing, no prefill is sent, and the survey is ready to show
 
   Scenario: The submitted receipt reads as a response id
-    Given a visible form
-    When the form reports it was submitted
-    Then the submitted state carries the receipt as its response id, the same value as its lead id
+    Given a visible survey
+    When the survey reports it was submitted
+    Then the submitted state carries the survey's response id, also readable as its lead id
 
   Scenario: Withdrawing surveys closes the open surveys and keeps the lead forms
     Given an app with an open survey controller and an open lead form controller
@@ -59,3 +59,8 @@ Feature: Opening any form through the general form entry point
     Given an app with an open survey controller and an open lead form controller
     When it turns lead forms off
     Then the lead form controller is disposed and the survey controller is not
+
+  Scenario: A change of signed-in user, or closing all forms, closes surveys too
+    Given an app with an open survey controller and an open lead form controller for one user
+    When another user signs in, or the app closes all forms on sign-out
+    Then both controllers are disposed, so no one sees another person's saved answers

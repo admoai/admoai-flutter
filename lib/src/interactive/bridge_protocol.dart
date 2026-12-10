@@ -22,6 +22,7 @@ class BridgeFieldSpec {
     this.allowedItems,
     this.uniqueBy,
     this.items,
+    this.presentWhen,
   });
 
   factory BridgeFieldSpec._parse(
@@ -37,6 +38,11 @@ class BridgeFieldSpec {
     }
 
     final itemSpecs = json['items'];
+    final rawPresentWhen = json['presentWhen'];
+    if (rawPresentWhen != null &&
+        (rawPresentWhen is! Map || rawPresentWhen.length != 1)) {
+      throw StateError('bridge contract: presentWhen names one field');
+    }
     return BridgeFieldSpec._(
       type: type as String,
       required: json['required'] == true,
@@ -53,6 +59,13 @@ class BridgeFieldSpec {
                 e.key: BridgeFieldSpec._parse(
                     e.value as Map<String, dynamic>, lists),
             },
+      presentWhen: rawPresentWhen == null
+          ? null
+          : (
+              field: (rawPresentWhen as Map).keys.single as String,
+              values:
+                  (rawPresentWhen.values.single as List).cast<String>().toSet(),
+            ),
     );
   }
 
@@ -76,16 +89,25 @@ class BridgeFieldSpec {
   final Set<String>? allowedItems;
   final String? uniqueBy;
   final Map<String, BridgeFieldSpec>? items;
+
+  /// The field is present exactly when the sibling [field] holds one of
+  /// [values] (`presentWhen` in the catalog), and absent otherwise.
+  final ({String field, Set<String> values})? presentWhen;
 }
 
 /// One message type of the contract.
 class BridgeMessageSpec {
-  const BridgeMessageSpec(this.type, this.direction, this.after, this.fields);
+  const BridgeMessageSpec(this.type, this.direction, this.after, this.fields,
+      [this.exactlyOneOf = const <String>[]]);
 
   final String type;
   final String direction;
   final List<String> after;
   final Map<String, BridgeFieldSpec> fields;
+
+  /// Exactly one of these payload fields is present (`exactlyOneOf`), or
+  /// empty when the message has no such rule.
+  final List<String> exactlyOneOf;
 }
 
 /// The parsed contract. Parsing throws [StateError] on anything it does not
@@ -148,7 +170,22 @@ class BridgeContract {
             e.key:
                 BridgeFieldSpec._parse(e.value as Map<String, dynamic>, lists),
         },
+        ((json['exactlyOneOf'] as List?) ?? const []).cast<String>(),
       );
+    }
+    for (final m in messages.values) {
+      final named = [
+        ...m.exactlyOneOf,
+        for (final f in m.fields.values)
+          if (f.presentWhen case final p?) p.field,
+      ];
+      if (named.any((f) => !m.fields.containsKey(f))) {
+        throw StateError('bridge contract: a rule names an unknown field');
+      }
+      if (m.exactlyOneOf.any((f) => m.fields[f]!.required)) {
+        throw StateError(
+            'bridge contract: exactlyOneOf names a required field');
+      }
     }
     for (final m in messages.values) {
       if (m.after.any((a) => !messages.containsKey(a))) {
@@ -224,8 +261,21 @@ class BridgeContract {
 
   /// The name of the first payload field that breaks the contract, or null when
   /// [payload] is valid. Never returns a value the sender chose.
-  String? firstFault(BridgeMessageSpec spec, Map<Object?, Object?> payload) =>
-      _fault(spec.fields, payload, prefill: spec.type == 'prefill');
+  String? firstFault(BridgeMessageSpec spec, Map<Object?, Object?> payload) {
+    final fault = _fault(spec.fields, payload, prefill: spec.type == 'prefill');
+    if (fault != null) return fault;
+    if (spec.exactlyOneOf.isNotEmpty &&
+        spec.exactlyOneOf.where(payload.containsKey).length != 1) {
+      return spec.exactlyOneOf.join('|');
+    }
+    for (final e in spec.fields.entries) {
+      final when = e.value.presentWhen;
+      if (when == null) continue;
+      final expected = when.values.contains(payload[when.field]);
+      if (payload.containsKey(e.key) != expected) return e.key;
+    }
+    return null;
+  }
 
   String? _fault(Map<String, BridgeFieldSpec> specs, Map<Object?, Object?> m,
       {bool prefill = false}) {
@@ -382,6 +432,7 @@ class BridgeSession {
     required this.instanceId,
     required this.channel,
     BridgeContract? contract,
+    this.receiptKey = 'leadId',
   }) : contract = contract ?? BridgeContract.shipped {
     if (!this.contract.instanceIdPattern.hasMatch(instanceId) ||
         !this.contract.channelPattern.hasMatch(channel)) {
@@ -392,6 +443,12 @@ class BridgeSession {
   final String instanceId;
   final String channel;
   final BridgeContract contract;
+
+  /// The `submitted` field that is this form's receipt: `leadId` for a Lead
+  /// Generation form, `responseId` for a survey. A receipt of the other kind
+  /// is refused before it answers the open submission, so the right one can
+  /// still follow.
+  final String receiptKey;
 
   final Set<String> _exchanged = {};
   int _bridgeReadyCount = 0;
@@ -457,6 +514,9 @@ class BridgeSession {
     }
     if (!_afterSatisfied(spec)) {
       return const BridgeRefused(BridgeRefusal.outOfOrder);
+    }
+    if (type == 'submitted' && payload[receiptKey] == null) {
+      return const BridgeRefused(BridgeRefusal.badPayload);
     }
     if (type == 'submitting') {
       _openSubmissions++;
