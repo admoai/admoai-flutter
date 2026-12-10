@@ -1,3 +1,19 @@
+## Unreleased
+
+### Added
+
+- **Preference Collector surveys.** A survey ad is a native creative your app renders; on tap, the survey opens in the same secure web view as a Lead Generation form. Read the README section "Preference Collector surveys" (needs `apiVersion: "2025-11-01"`).
+  - **Declare.** `AdMoai.enablePreferenceCollector()`, `disablePreferenceCollector()` and the read-back `preferenceCollectorEnabled`, separate from the Lead Generation opt-in. Requests then carry `interactiveExperience.supportedTypes`; without the declaration no survey is served or opened. The SDK warns once when surveys are declared without API version 2025-11-01.
+  - **Decode.** `Creative.formExperience` is a `FormExperience` (type, formId, formInstanceId, preparedVersionId, expiresAt) for any form the SDK can open, a survey or a Lead Generation form. `FormExperienceType` is open: `leadGeneration`, `preferenceCollector`, and `wireName`. `Creative.interactiveExperience` is unchanged: a survey reads there as `UnsupportedInteractiveExperience`.
+  - **Open.** `AdMoai.createFormController(creative, presentation:, host:)` opens any declared form type and returns the existing `LeadFormController`, or `null`; it never throws. A survey asks the app for no values.
+  - **Completion.** `LeadFormSubmitted.responseId` carries the survey's receipt (the same value as `leadId`). A receipt of the wrong kind is refused.
+  - **Events.** The SDK reports each survey step reached once per survey instance, from the address the survey page gives, never adding the step to it.
+
+### Changed
+
+- A website click the form reports before handing the link is now counted when the link is handed, as in the iOS and Android SDKs.
+- `interactiveExperiencesEnabled` reads `false` on a device that cannot host the form, where requests already declared nothing.
+
 ## 0.10.0 - 2026-12-07
 
 ### Added
