@@ -130,17 +130,86 @@ void main() {
     expect(_json(body).containsKey('interactiveExperience'), isFalse);
   });
 
-  test('schemaVersion 9 is accepted and 10 refused', () {
-    expect(() => requireSupportedSchemaVersion(9), returnsNormally);
-    expect(() => requireSupportedSchemaVersion(8), returnsNormally);
-    expect(() => requireSupportedSchemaVersion(7), returnsNormally);
-    expect(() => requireSupportedSchemaVersion(6), returnsNormally);
-    expect(() => requireSupportedSchemaVersion(10), throwsStateError);
-    try {
-      requireSupportedSchemaVersion(10);
-    } on StateError catch (e) {
-      expect(e.message, contains('expect.creative.interactiveExperience'));
+  test('schemaVersion 10 is accepted and 11 refused', () {
+    for (final v in [6, 7, 8, 9, 10]) {
+      expect(() => requireSupportedSchemaVersion(v), returnsNormally);
     }
+    expect(() => requireSupportedSchemaVersion(11), throwsStateError);
+    try {
+      requireSupportedSchemaVersion(11);
+    } on StateError catch (e) {
+      expect(e.message, contains('supportedTypes'));
+    }
+  });
+
+  group('request.interactiveExperience.supportedTypes (schemaVersion 10)', () {
+    Map<String, dynamic> scenario(String id) =>
+        (loadManifest()['scenarios'] as List)
+            .cast<Map<String, dynamic>>()
+            .firstWhere((s) => s['id'] == id);
+
+    Map<String, dynamic> wireFor(String id) {
+      final request = scenario(id)['request'] as Map<String, dynamic>;
+      expect(validateScenarioShape(scenario(id)), isEmpty);
+      return _json(bodyFor(request))['interactiveExperience']
+          as Map<String, dynamic>;
+    }
+
+    test('IE8: surveys alone are declared through the survey opt-in', () {
+      expect(wireFor('IE8'), {
+        'supported': true,
+        'availableAttributeKeys': <String>[],
+        'supportedTypes': ['preference_collector'],
+      });
+    });
+
+    test(
+      'IE11: lead forms alone send the lead-only object, as absent means',
+      () {
+        expect(wireFor('IE11'), {
+          'supported': true,
+          'availableAttributeKeys': ['fullName', 'email', 'phone'],
+        });
+      },
+    );
+
+    test('IE12: both types are declared, each through its own opt-in', () {
+      expect(wireFor('IE12'), {
+        'supported': true,
+        'availableAttributeKeys': ['fullName', 'email', 'phone'],
+        'supportedTypes': ['lead_generation', 'preference_collector'],
+      });
+    });
+
+    test('an unknown or empty type list fails with an interpreter error', () {
+      for (final types in [
+        <String>[],
+        ['quiz'],
+        'preference_collector',
+      ]) {
+        final ie = {
+          'supported': true,
+          'availableAttributeKeys': <String>[],
+          'supportedTypes': types,
+        };
+        expect(
+          () => applyScenarioInteractiveExperience(newSdk('2025-11-01'), ie),
+          throwsA(isA<StateError>()),
+          reason: '$types',
+        );
+      }
+    });
+
+    test('keys without lead forms fail with an interpreter error', () {
+      expect(
+        () => applyScenarioInteractiveExperience(newSdk('2025-11-01'), {
+          'supported': true,
+          'availableAttributeKeys': ['email'],
+          'supportedTypes': ['preference_collector'],
+        }),
+        throwsA(isA<StateError>()),
+      );
+    });
   });
 
   group('expect.creative.interactiveExperience shape', () {
