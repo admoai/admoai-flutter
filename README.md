@@ -1398,6 +1398,8 @@ READMEs. Behaviour is the same in all three; differences are named where they ex
 | Device | Support is declared only on a device that can host the form: an Android WebView with web message listeners, or iOS 14. Other devices are never served a form they cannot open |
 | Links | A way to open a URL outside the form, for example [`url_launcher`](https://pub.dev/packages/url_launcher) in your own `pubspec.yaml`. It is your dependency, not the SDK's |
 
+<a id="lead-generation-quick-start"></a>
+
 ### Quick start
 
 One complete integration: it opts in with prefill, requests an ad, renders it, prewarms the form,
@@ -2224,7 +2226,7 @@ Generation form, and returns the same `LeadFormController` as `createLeadFormCon
 `null`, never throws, when the creative's type was not declared, the device cannot host the form, or
 the creative has no usable form. **Do not show that creative.**
 
-The [Quick start](#quick-start)'s form screens open a survey unchanged. Declare surveys as in step 1
+The [Lead Generation Quick start](#lead-generation-quick-start)'s form screens open a survey unchanged. Declare surveys as in step 1
 and, in `LeadAd._start`, call `createFormController` where it calls `createLeadFormController`: the
 same arguments and the same controller. Everything else is the same code: prewarm, the tap, the
 loading UI with its Try again and Close, every state, closing and the links (Lead Generation steps 3

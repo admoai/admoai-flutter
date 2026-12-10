@@ -36,7 +36,7 @@ mkdir -p "$out/lib"
 
 readme="$root/README.md"
 if [ -n "$from" ]; then
-  readme="$out/README.$from.md"
+  readme="$out/README.from.md"
   if ! git show "$from:README.md" > "$readme"; then
     echo "readme_snippets: cannot read README.md at '$from'." >&2
     echo "  Fix: fetch tags (git fetch --tags) or pass a ref that exists." >&2
