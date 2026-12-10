@@ -25,8 +25,8 @@ void main() {
   final instanceId = context['instanceId'] as String;
   final channel = context['channel'] as String;
 
-  BridgeSession session() =>
-      BridgeSession(instanceId: instanceId, channel: channel);
+  BridgeSession session({String receiptKey = 'leadId'}) => BridgeSession(
+      instanceId: instanceId, channel: channel, receiptKey: receiptKey);
 
   /// Raw text of every fixture under `bridge/<sub>`, by file name.
   Map<String, String> files(String sub) {
@@ -66,7 +66,8 @@ void main() {
     }
   }
 
-  BridgeSession primedFor(String type) => session()..let((s) => prime(s, type));
+  BridgeSession primedFor(String type, {String receiptKey = 'leadId'}) =>
+      session(receiptKey: receiptKey)..let((s) => prime(s, type));
 
   BridgeRefusal? refusal(BridgeAcceptance a) =>
       a is BridgeRefused ? a.reason : null;
@@ -88,7 +89,11 @@ void main() {
     expect(toApp, isNotEmpty);
     toApp.forEach((name, text) {
       final type = decode(text)['type'] as String;
-      final s = primedFor(type);
+      // A survey's submitted carries its receipt as a response id.
+      final payload = decode(text)['payload'] as Map;
+      final s = primedFor(type,
+          receiptKey:
+              payload.containsKey('responseId') ? 'responseId' : 'leadId');
       final got = s.accept(text);
       expect(got, isA<BridgeMessage>(), reason: name);
       got as BridgeMessage;
@@ -382,6 +387,23 @@ void main() {
     // A repeated bridge_ready is allowed and counted: the reload rule is the controller's.
     expect(s.accept(toApp['bridge-ready.json']!), isA<BridgeMessage>());
     expect(s.bridgeReadyCount, 2);
+  });
+
+  scenario(
+      'A receipt of the other kind is refused and leaves the submission open',
+      () {
+    final lead = primedFor('submitting');
+    expect(lead.accept(toApp['submitting.json']!), isA<BridgeMessage>());
+    expect(refusal(lead.accept(toApp['submitted-preference-collector.json']!)),
+        BridgeRefusal.badPayload);
+    expect(lead.accept(toApp['submitted.json']!), isA<BridgeMessage>());
+
+    final survey = primedFor('submitting', receiptKey: 'responseId');
+    expect(survey.accept(toApp['submitting.json']!), isA<BridgeMessage>());
+    expect(refusal(survey.accept(toApp['submitted.json']!)),
+        BridgeRefusal.badPayload);
+    expect(survey.accept(toApp['submitted-preference-collector.json']!),
+        isA<BridgeMessage>());
   });
 
   scenario('A submit answer with no open submitting is refused', () {

@@ -48,6 +48,11 @@ Feature: Lead Generation form bridge
     When the form sends a message before the one it must follow
     Then the app refuses it
 
+  Scenario: A receipt of the other kind is refused and leaves the submission open
+    Given a form opened by the app that sent submitting
+    When the form answers with the receipt of the other kind of form (a response id for a lead form, a lead id for a survey)
+    Then the app refuses it, and the receipt of its own kind is still accepted as the answer
+
   Scenario: A submit answer with no open submitting is refused
     Given a form opened by the app
     When the form sends submitted or submit_failed without a submitting that is still unanswered
