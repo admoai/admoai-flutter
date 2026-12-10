@@ -413,6 +413,16 @@ Feature: An app prepares and opens a Lead Generation form through one controller
     When the deadline passes before the app comes back, with no timer having run
     Then the survey is expired as soon as the app is in the foreground again
 
+  Scenario: a survey whose activation was undone at its deadline still ends by itself
+    Given a served survey the viewer tapped just before its deadline, still activating when the deadline passes
+    When its page reloads before the survey opened, and nobody taps again
+    Then the survey is expired without a tap
+
+  Scenario: a survey that ended by its deadline stops watching the app come back
+    Given a served survey that expired by itself
+    When the app goes to the background and comes back
+    Then the survey no longer listens for it, so a survey the app never disposed can still be cleaned up
+
   Scenario: a survey offline before it opens can be retried in the same session
     Given a prepared survey whose page cannot load because the device is offline
     When the viewer retries

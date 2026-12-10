@@ -83,9 +83,29 @@ class LeadFormController {
     if (_isSurvey) {
       _armExpiry();
       // Timers may not run while the app is in the background: the deadline
-      // is real time, so it is checked again on return.
-      _foreground.addListener(_checkExpiryOnReturn);
+      // is real time, so it is checked again on return. The process-wide
+      // notifier holds this controller weakly, so a controller the app drops
+      // without dispose() can still be collected and its view destroyed.
+      final self = WeakReference(this);
+      _returnListener = () => self.target?._checkExpiryOnReturn();
+      _foreground.addListener(_returnListener!);
     }
+  }
+
+  VoidCallback? _returnListener;
+
+  void _stopReturnListener() {
+    final listener = _returnListener;
+    if (listener == null) return;
+    _returnListener = null;
+    _foreground.removeListener(listener);
+  }
+
+  /// An activation that was sent and then undone (a reload or a load failure
+  /// before `activated`) puts the survey's own deadline back in force.
+  void _resumeExpiry() {
+    if (!_isSurvey || _disposed || _ended || _expiryTimer != null) return;
+    _armExpiry();
   }
 
   void _checkExpiryOnReturn() {
@@ -351,7 +371,7 @@ class LeadFormController {
     _disposed = true;
     _expiryTimer?.cancel();
     _expiryTimer = null;
-    _foreground.removeListener(_checkExpiryOnReturn);
+    _stopReturnListener();
     _endLookup();
     _clearDeadline();
     _requested = const <StandardAttributeKey>{};
@@ -440,6 +460,9 @@ class LeadFormController {
   /// The preparation passed its deadline: the page holds a token that can no
   /// longer activate, so it is destroyed and its hidden place freed.
   void _expire() {
+    _expiryTimer?.cancel();
+    _expiryTimer = null;
+    _stopReturnListener();
     _pendingOpen = false;
     _endLookup();
     _clearDeadline();
@@ -631,6 +654,7 @@ class LeadFormController {
         channel: _channel,
         contract: _contract);
     _activateSent = false;
+    _resumeExpiry();
     _activatedReceived = false;
     _submittedReceived = false;
     _visibleOnWire = false;
@@ -814,6 +838,7 @@ class LeadFormController {
       // preparation over.
       if (_state.value is LeadFormActivating) _pendingOpen = true;
       _activateSent = false;
+      _resumeExpiry();
       // The page reloaded by itself, so when that load started is unknown:
       // never report a duration from an earlier load.
       _formLoadStart = null;

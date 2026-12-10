@@ -1970,6 +1970,50 @@ void main() {
   });
 
   scenario(
+      'a survey whose activation was undone at its deadline still ends by itself',
+      () async {
+    var now = beforeExpiry;
+    final r = surveyRig(clock: () => now);
+    await r.controller.prepare();
+    r.say('bridge_ready');
+    r.say('prepared');
+    // One second before the deadline the viewer taps: activation is on the wire.
+    r.timers.advance(const Duration(minutes: 15).inMilliseconds - 1000);
+    now = afterExpiry.subtract(const Duration(minutes: 5, seconds: 1));
+    await r.controller.open();
+    expect(r.sent, contains('activate'));
+    // The deadline passes while activating: the survey's own timer stands aside.
+    now = afterExpiry;
+    r.timers.advance(1000);
+    expect(r.state, isA<LeadFormActivating>());
+
+    // The page reloads before `activated`: the activation is undone, and the
+    // survey's deadline applies again without another tap.
+    r.say('bridge_ready');
+    r.timers.advance(1000);
+    expect(r.state, isA<LeadFormExpired>());
+  });
+
+  scenario(
+      'a survey that ended by its deadline stops watching the app come back',
+      () async {
+    var now = beforeExpiry;
+    final foreground = _ListenerCountingNotifier();
+    final r = FakeRig(surveyForm(), surveyFixtures, beforeExpiry,
+        clock: () => now, foreground: foreground);
+    expect(foreground.listening, isTrue);
+
+    now = afterExpiry;
+    r.timers.advance(const Duration(minutes: 20).inMilliseconds);
+    expect(r.state, isA<LeadFormExpired>());
+    expect(foreground.listening, isFalse);
+
+    foreground.value = false;
+    foreground.value = true;
+    expect(r.state, isA<LeadFormExpired>());
+  });
+
+  scenario(
       'a survey offline before it opens can be retried in the same session',
       () async {
     final r = surveyRig();
@@ -2025,4 +2069,11 @@ void main() {
     expect(again!.formInstanceId, surveyJson['formInstanceId']);
     expect(again.state.value, isA<LeadFormIdle>());
   });
+}
+
+/// A foreground signal that tells whether anything still listens to it.
+class _ListenerCountingNotifier extends ValueNotifier<bool> {
+  _ListenerCountingNotifier() : super(true);
+
+  bool get listening => hasListeners;
 }
