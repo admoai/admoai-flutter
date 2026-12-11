@@ -2596,7 +2596,7 @@ for each call.
 | Impression | the Carousel was on screen | `fireImpression(creative.tracking)` | once, when the Carousel is visible | as the line item says |
 | `slide_view` | the slide was seen | `trackSlideView(slide)`, and first by `trackSlideChange` and `trackSlideClick` | the first time the slide is on screen, once per response | never |
 | `slide_swipe` | the **rider** moved the Carousel to this slide (drag, arrow, dot) | `trackSlideChange(slide, SlideChange.user)` | once per slide per response | never |
-| `slide_auto_swipe` | **your app** moved the Carousel to this slide (auto-play timer) | `trackSlideChange(slide, SlideChange.automatic)` | once per slide per response | never |
+| `slide_auto_swipe` | **your app** moved the Carousel to this slide on its own (auto-play timer) | `trackSlideChange(slide, SlideChange.automatic)` | once per slide per response | never |
 | `default` click | the rider tapped the slide and its destination opened | `trackSlideClick(slide, creative)` | on every tap that opens | as the line item says |
 
 Swipes are reported in Ad Manager per slide, manual and automatic apart, together with how deep
@@ -2694,7 +2694,8 @@ class _ManualCarouselState extends State<ManualCarousel> {
   /// The one place a move is reported: once, after the page settled.
   void _settle() {
     final page = _controller.page;
-    if (page == null) return;
+    // A touch that stops a moving pager ends a scroll between two pages: not a move.
+    if (page == null || (page - page.round()).abs() > 0.01) return;
     final index = page.round();
     if (index == _current || index < 0 || index >= _slides.length) return;
     setState(() => _current = index);
@@ -2788,6 +2789,14 @@ class _ManualCarouselState extends State<ManualCarousel> {
 
 Call `_carouselBecameVisible()` from the visibility check you already use for impressions if the
 Carousel can start off screen; the example calls it after the first frame.
+
+**One `State` per decision response.** `_shown`, `_current` and the `PageController` belong to the
+response the widget was built for, and Flutter keeps a `State` when only its widget's `creative`
+changes. When a new response replaces the Carousel, give the widget a key that changes with the
+response, for example `ManualCarousel(key: ValueKey(requestCount), sdk: sdk, creative: creative)`
+with a counter your app increments for each response. Flutter then builds a fresh `State`, which
+starts at the first slide and reports its own impression and first view (and, for the automatic
+example, disposes the old timer).
 
 ### Example: an automatic Carousel (`Timer.periodic`)
 
@@ -2897,12 +2906,13 @@ class _AutoPlayCarouselState extends State<AutoPlayCarousel>
 
   /// The one place a move is reported: once, after the page settled.
   void _settle() {
+    final page = _controller.page;
+    // A touch that stops a moving pager ends a scroll between two pages: not a move yet.
+    if (page == null || (page - page.round()).abs() > 0.01) return;
     // Anything not started by the timer is the rider's.
     final change =
         _nextChangeIsAutomatic ? SlideChange.automatic : SlideChange.user;
     _nextChangeIsAutomatic = false;
-    final page = _controller.page;
-    if (page == null) return;
     final index = page.round();
     if (index == _current || index < 0 || index >= _slides.length) return;
     setState(() => _current = index);
@@ -2925,6 +2935,7 @@ class _AutoPlayCarouselState extends State<AutoPlayCarousel>
     if (link == null) return;
     _stopTimer(); // the rider is leaving for the destination
     final opened = await launchUrl(Uri.parse(link));
+    if (!mounted) return; // gone while the destination opened: never restart its timer
     if (opened) {
       widget.sdk.trackSlideClick(slide, widget.creative);
     } else {
