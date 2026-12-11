@@ -165,3 +165,87 @@ void checkSlides(String id, dynamic expected, Creative creative) {
 
 List<String> trackerKeys(List<TrackingItem>? items) =>
     (items ?? const <TrackingItem>[]).map((t) => t.key).toList();
+
+// ---- The `slideChange` step of `slideTracking` (schemaVersion 12) ----
+
+/// Keys of a `slideTracking` step the runner and the fixture interpreter execute.
+const slideStepKeys = {
+  'slideView',
+  'slideClick',
+  'fireClick',
+  'slideChange', // schemaVersion 12
+};
+
+/// Keys of a `slideChange` step: `{"slide": 2, "change": "user"}`.
+const slideChangeKeys = {'slide', 'change'};
+
+/// A parsed `slideChange` step: [slide] (1-based) and [change], or [problem] naming why the step
+/// is malformed. A refusal to judge, never a guess.
+class SlideChangeStep {
+  final int? slide;
+  final SlideChange? change;
+  final String? problem;
+
+  const SlideChangeStep._(this.slide, this.change, this.problem);
+
+  bool get isMalformed => problem != null;
+}
+
+/// Reads a `slideChange` step: `{"slide": <1-based int>, "change": "user" | "automatic"}`.
+/// Another `change`, a missing, non-int or zero `slide`, an extra key, or a value that is not an
+/// object is malformed.
+SlideChangeStep parseSlideChange(Object? value) {
+  SlideChangeStep malformed(String why) => SlideChangeStep._(null, null, why);
+  if (value is! Map) {
+    return malformed('slideChange is an object {slide, change} (got $value)');
+  }
+  final unknown = value.keys.where((k) => !slideChangeKeys.contains(k)).toList()
+    ..sort((a, b) => '$a'.compareTo('$b'));
+  if (unknown.isNotEmpty) {
+    return malformed(
+        'slideChange names unknown key ${unknown.first} (known: ${slideChangeKeys.toList()..sort()})');
+  }
+  final slide = value['slide'];
+  if (slide is! int || slide < 1) {
+    return malformed('slideChange.slide is a 1-based integer (got $slide)');
+  }
+  switch (value['change']) {
+    case 'user':
+      return SlideChangeStep._(slide, SlideChange.user, null);
+    case 'automatic':
+      return SlideChangeStep._(slide, SlideChange.automatic, null);
+    default:
+      return malformed(
+          'slideChange.change is "user" or "automatic" (got ${value['change']})');
+  }
+}
+
+/// The `view` key a `slideChange` of [change] sends: `slide_swipe` (user) or `slide_auto_swipe`.
+String swipeKey(SlideChange change) =>
+    change == SlideChange.user ? 'slide_swipe' : 'slide_auto_swipe';
+
+/// Offline shape problems of a `slideTracking` block's steps: an unknown step key, or a malformed
+/// `slideChange`.
+List<String> slideTrackingStepProblems(Object? block) {
+  if (block is! Map) return const [];
+  final problems = <String>[];
+  final steps = block['steps'];
+  if (steps is List) {
+    for (final step in steps) {
+      if (step is! Map) {
+        problems.add('a slideTracking step is an object (got $step)');
+        continue;
+      }
+      for (final key in step.keys.where((k) => !slideStepKeys.contains(k))) {
+        problems.add('slideTracking step names unknown key $key');
+      }
+      if (step.containsKey('slideChange')) {
+        final parsed = parseSlideChange(step['slideChange']);
+        if (parsed.isMalformed) {
+          problems.add('slideTracking step: ${parsed.problem}');
+        }
+      }
+    }
+  }
+  return problems;
+}

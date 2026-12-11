@@ -26,6 +26,7 @@ import 'utils/device_signals.dart';
 import 'utils/device_signals_state.dart';
 import 'view_beacon_ledger.dart';
 import 'third_party_tracker_dispatcher.dart';
+import 'slide_change.dart';
 import 'version.dart';
 
 class AdMoai {
@@ -954,6 +955,8 @@ class AdMoai {
   // ---- Carousel slide tracking ----
 
   static const _slideViewKey = 'slide_view';
+  static const _slideSwipeKey = 'slide_swipe';
+  static const _slideAutoSwipeKey = 'slide_auto_swipe';
   static const _slideClickKey = 'default';
 
   /// Reports that one slide became **visible to the user** (`slide_view`). Free.
@@ -984,6 +987,42 @@ class AdMoai {
   /// Reports several slides becoming visible at once — the bulk form of [trackSlideView],
   /// with the same once-per-response rule.
   void trackSlideViews(List<Slide> slides) => slides.forEach(trackSlideView);
+
+  /// Reports that the Carousel **moved to a slide**, and who moved it. Free.
+  ///
+  /// Call it once each time a different slide settles on screen after the first one, from
+  /// the pager's "settled" callback (not on every scroll frame, and not from
+  /// `PageView.onPageChanged`, which fires mid-drag):
+  ///
+  /// - [SlideChange.user]: the rider moved it — a drag, a swipe, an arrow or a dot.
+  /// - [SlideChange.automatic]: your app moved it — an auto-play timer or any other
+  ///   programmatic advance.
+  ///
+  /// It sends the slide's pending `slide_view` first (exactly what [trackSlideView] sends,
+  /// so never call both for the same move), then the slide's `slide_swipe` for a rider's
+  /// move or `slide_auto_swipe` for an automatic one. Each is sent **once per slide per
+  /// decision response**: moving back to a slide, or looping through the Carousel again,
+  /// sends nothing more. A new response carries new signed URLs and counts again.
+  ///
+  /// The first slide shown when the Carousel appears is a view, not a move: report it with
+  /// [trackSlideView].
+  ///
+  /// A swipe is never billed and never fires a third-party tracker. A slide served without
+  /// the swipe tracker (an older engine) sends its view only; nothing fails.
+  void trackSlideChange(Slide slide, SlideChange change) {
+    // The view first, so a swipe never reaches the network before the view of its slide
+    // (the same rule a click follows). Dart runs one piece of code at a time and nothing
+    // below awaits, so interleaved callers cannot reorder the two.
+    trackSlideView(slide);
+    final key =
+        change == SlideChange.user ? _slideSwipeKey : _slideAutoSwipeKey;
+    for (final item in slide.tracking?.views ?? const <TrackingItem>[]) {
+      if (item.key != key) continue;
+      if (_slideViews.claim(item.url)) {
+        _dispatch(item.url, decisionTimingOf(slide.tracking));
+      }
+    }
+  }
 
   /// Reports that the user **activated a slide** (`click`). Billable.
   ///

@@ -6,6 +6,7 @@ import 'package:http/testing.dart';
 
 import 'e2e/journey_e2e_harness.dart';
 import 'e2e/manifest_runner.dart';
+import 'support/creative_expectations.dart';
 
 // The live manifest runner's `expect.creative` interpreter (schemaVersion 4 to 6), exercised on a
 // creative decoded from a literal wire object: no engine, so the pass AND fail path of every
@@ -116,8 +117,8 @@ void main() {
     _fails({'templateKey': 'card', 'somethingFromSchemaVersion5': true});
   });
 
-  test('the runner refuses every schemaVersion but 6 to 10', () {
-    expect(supportedSchemaVersions, equals({6, 7, 8, 9, 10}));
+  test('the runner refuses every schemaVersion but 6 to 12', () {
+    expect(supportedSchemaVersions, equals({6, 7, 8, 9, 10, 11, 12}));
   });
 
   test('a scenario key the runner does not execute is known or fails', () {
@@ -396,6 +397,176 @@ void main() {
             {'slideView': 3}
           ], [])),
           throwsA(anything));
+    });
+
+    // ---- schemaVersion 12: the slideChange step ----
+
+    Map<String, dynamic> change(Object? slide, Object? kind) => {
+          'slideChange': {'slide': slide, 'change': kind}
+        };
+
+    // The runner's creative carries only `slide_view` and `default` click entries, so a swipe
+    // beacon needs a creative that serves them.
+    Future<void> runSwipes(
+      List<Map<String, dynamic>> steps,
+      List<Map<String, dynamic>> beacons,
+    ) async {
+      final swipeWire = {
+        'contents': [
+          {
+            'key': 'slides',
+            'type': 'slides',
+            'value': [
+              for (final n in [1, 2])
+                {
+                  'slideId': 'slide_$n',
+                  'position': n,
+                  'contents': <dynamic>[],
+                  'tracking': {
+                    'views': [
+                      {'key': 'slide_view', 'url': 'https://t.example/$n/view'},
+                      {
+                        'key': 'slide_swipe',
+                        'url': 'https://t.example/$n/swipe'
+                      },
+                      {
+                        'key': 'slide_auto_swipe',
+                        'url': 'https://t.example/$n/auto'
+                      },
+                    ],
+                  },
+                },
+            ],
+          },
+        ],
+        'advertiser': {'name': 'A'},
+        'tracking': <String, dynamic>{},
+      };
+      final client = RecordingClient(
+        MockClient((_) async => http.Response('', 200)),
+      );
+      final sdk = AdMoai.forTesting(
+        config: SDKConfig(baseUrl: 'https://mock.api.admoai.com'),
+        httpClient: client,
+      );
+      await runSlideTracking(
+        {
+          'steps': steps,
+          'expect': {'beacons': beacons, 'engineAcceptsEveryBeacon': true},
+        },
+        sdk,
+        client,
+        Creative.fromJson(swipeWire),
+        [],
+        quietPeriod: const Duration(milliseconds: 20),
+        deadline: const Duration(milliseconds: 500),
+        expectPair: false,
+      );
+    }
+
+    final swipe2 = {'slide': 2, 'view': 'slide_swipe'};
+    final auto2 = {'slide': 2, 'view': 'slide_auto_swipe'};
+
+    test('a slideChange step parses, or reports its shape failure', () {
+      expect(slideStepKeys, contains('slideChange'));
+      final user = parseSlideChange({'slide': 2, 'change': 'user'});
+      expect((user.slide, user.change), (2, SlideChange.user));
+      final auto = parseSlideChange({'slide': 1, 'change': 'automatic'});
+      expect((auto.slide, auto.change), (1, SlideChange.automatic));
+      for (final bad in <Object?>[
+        {'slide': 2, 'change': 'swipe'},
+        {'slide': 2},
+        {'change': 'user'},
+        {'slide': '2', 'change': 'user'},
+        {'slide': 2.5, 'change': 'user'},
+        {'slide': 0, 'change': 'user'},
+        {'slide': 2, 'change': 'user', 'extra': 1},
+        'user',
+        null,
+      ]) {
+        expect(parseSlideChange(bad).isMalformed, isTrue, reason: '$bad');
+      }
+      expect(swipeKey(SlideChange.user), 'slide_swipe');
+      expect(swipeKey(SlideChange.automatic), 'slide_auto_swipe');
+    });
+
+    test('a block with a malformed slideChange fails its shape', () {
+      expect(
+        slideTrackingStepProblems({
+          'steps': [change(2, 'user'), change(2, 'teleport')],
+        }),
+        hasLength(1),
+      );
+      expect(
+        slideTrackingStepProblems({
+          'steps': [change(2, 'user')],
+        }),
+        isEmpty,
+      );
+      expect(
+        slideTrackingStepProblems({
+          'steps': [
+            {'swipe': 1}
+          ],
+        }),
+        hasLength(1),
+      );
+    });
+
+    test('validateScenarioShape reports a malformed slideChange step', () {
+      List<String> shape(Object? step) => validateScenarioShape({
+            'id': 'X',
+            'request': {
+              'placements': [
+                {'key': 'home'}
+              ]
+            },
+            'slideTracking': {
+              'steps': [step],
+              'expect': {'beacons': []},
+            },
+          });
+      expect(shape(change(2, 'user')), isEmpty);
+      expect(shape(change(2, 'teleport')), isNotEmpty);
+    });
+
+    test('a user move sends its view then slide_swipe', () async {
+      await runSwipes([change(2, 'user')], [view2, swipe2]);
+    });
+
+    test('an automatic move sends its view then slide_auto_swipe', () async {
+      await runSwipes([change(2, 'automatic')], [view2, auto2]);
+    });
+
+    test('an already viewed slide sends the swipe alone', () async {
+      await runSwipes([
+        {'slideView': 2},
+        change(2, 'user'),
+      ], [
+        view2,
+        swipe2
+      ]);
+    });
+
+    test('the wrong kind, a duplicate, a missing swipe or a swapped order fail',
+        () {
+      expect(runSwipes([change(2, 'automatic')], [view2, swipe2]),
+          throwsA(anything),
+          reason: 'wrong kind expected');
+      expect(runSwipes([change(2, 'user')], [view2, auto2]), throwsA(anything),
+          reason: 'wrong kind expected');
+      expect(runSwipes([change(2, 'user')], [view2, swipe2, swipe2]),
+          throwsA(anything),
+          reason: 'a duplicate swipe expected');
+      expect(runSwipes([change(2, 'user')], [view2]), throwsA(anything),
+          reason: 'a missing swipe');
+      expect(runSwipes([change(2, 'user')], [swipe2, view2]), throwsA(anything),
+          reason: 'swipe before its view');
+    });
+
+    test('a malformed or out-of-range slideChange step fails the run', () {
+      expect(runSwipes([change(2, 'teleport')], []), throwsA(anything));
+      expect(runSwipes([change(3, 'user')], []), throwsA(anything));
     });
   });
 }

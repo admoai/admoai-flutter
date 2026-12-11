@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 #
 # Compiles every Dart snippet of the README's form sections ("Lead Generation
-# forms" and, when present, "Preference Collector surveys"), each as its own
+# forms" and, when present, "Preference Collector surveys") and of its Carousel
+# guide ("Carousel", once its heading is followed by the line
+# "<!-- Every Dart listing in this section is compiled by"), each as its own
 # library, against this checkout, so a documented call that does not exist (or a
 # snippet missing an import) fails here instead of in a publisher's first
 # integration. Snippets must compile as written: imports included.
@@ -45,18 +47,30 @@ if [ -n "$from" ]; then
   echo "compiling the README of $from against this checkout"
 fi
 
-python3 -I - "$readme" "$out/lib" <<'EOF'
+python3 -I - "$readme" "$out/lib" ${from:+--from} <<'EOF'
 import sys
 readme, dest = sys.argv[1], sys.argv[2]
 lines = open(readme, encoding="utf-8").read().split("\n")
 count, block, first = 0, None, 0
-for title in ("## Lead Generation forms", "## Preference Collector surveys"):
+compiled_marker = "<!-- Every Dart listing in this section is compiled by"
+current = "--from" not in sys.argv[3:]
+for title in ("## Lead Generation forms", "## Preference Collector surveys", "## Carousel"):
     start = next((i for i, l in enumerate(lines) if l == title), None)
     if start is None:
         if title == "## Lead Generation forms":
             sys.exit("no 'Lead Generation forms' section in the README")
+        if title == "## Carousel" and current:
+            sys.exit("no 'Carousel' section in the README")
         continue
     end = next((i for i in range(start + 1, len(lines)) if lines[i].startswith("## ")), len(lines))
+    if title == "## Carousel":
+        # A released README from before the guide holds Carousel listings that were never
+        # compiled; only a section that declares itself compiled is held to it.
+        marked = any(l.startswith(compiled_marker) for l in lines[start:end])
+        if not marked:
+            if current:
+                sys.exit("the README's Carousel section lacks the line '" + compiled_marker + " ...'")
+            continue
     for i in range(start, end):
         line = lines[i]
         if line.startswith("```dart"):

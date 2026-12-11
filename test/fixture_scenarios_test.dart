@@ -143,6 +143,10 @@ Future<void> _runSlideTracking(String id, _Json wire, _Json block) async {
       sdk.trackSlideView(live.slides[(step['slideView'] as int) - 1]);
     } else if (step['slideClick'] is int) {
       sdk.trackSlideClick(live.slides[(step['slideClick'] as int) - 1], live);
+    } else if (step.containsKey('slideChange')) {
+      final parsed = parseSlideChange(step['slideChange']);
+      if (parsed.isMalformed) fail('$id: ${parsed.problem}');
+      sdk.trackSlideChange(live.slides[parsed.slide! - 1], parsed.change!);
     } else if (step.containsKey('newResponse')) {
       current += 1;
       await creativeOf(current);

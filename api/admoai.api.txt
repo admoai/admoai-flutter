@@ -82,6 +82,7 @@ AdMoai.trackPointClick  method(MatchedPoint point) -> void
 AdMoai.trackPointTap  method(MatchedPoint point) -> void
 AdMoai.trackPointView  method(MatchedPoint point) -> void
 AdMoai.trackPointViews  method(List<MatchedPoint> points) -> void
+AdMoai.trackSlideChange  method(Slide slide, SlideChange change) -> void
 AdMoai.trackSlideClick  method(Slide slide, Creative creative) -> void
 AdMoai.trackSlideView  method(Slide slide) -> void
 AdMoai.trackSlideViews  method(List<Slide> slides) -> void
@@ -594,6 +595,10 @@ Slide.position  field: int (read)
 Slide.slideId  field: String (read)
 Slide.tracking  field: SlideTracking? (read)
 Slide.tryFromJson  static method(dynamic json) -> Slide?
+SlideChange  type : Enum
+SlideChange.automatic  static field: SlideChange (read)
+SlideChange.user  static field: SlideChange (read)
+SlideChange.values  static field: List<SlideChange> (read)
 SlideTracking  type
 SlideTracking.clicks  field: List<TrackingItem>? (read)
 SlideTracking.new  constructor({List<TrackingItem>? views, List<TrackingItem>? clicks})
