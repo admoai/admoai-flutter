@@ -12,12 +12,12 @@ import 'support/dispatch_recording_client.dart';
 //   I want one call per slide view and per slide click
 //   So that each slide is counted once per served response and every tap is billed once
 //
-// Feature: A rider's move and an automatic move are reported apart
+// Feature: A user's move and an automatic move are reported apart
 //   As a publisher's tech team
 //   I want to say who moved the Carousel to the slide now on screen
-//   So that a rider's swipe and an auto-play advance are counted separately, once per slide
+//   So that a user's swipe and an auto-play advance are counted separately, once per slide
 //
-//   Scenario: A rider swipes to a slide not yet seen
+//   Scenario: A user swipes to a slide not yet seen
 //     When the app reports a user move to slide 2
 //     Then the slide's view is sent, then its swipe, and nothing else
 //   Scenario: An auto-play timer advances to a slide

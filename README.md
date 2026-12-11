@@ -2595,25 +2595,25 @@ for each call.
 |---|---|---|---|---|
 | Impression | the Carousel was on screen | `fireImpression(creative.tracking)` | once, when the Carousel is visible | as the line item says |
 | `slide_view` | the slide was seen | `trackSlideView(slide)`, and first by `trackSlideChange` and `trackSlideClick` | the first time the slide is on screen, once per response | never |
-| `slide_swipe` | the **rider** moved the Carousel to this slide (drag, arrow, dot) | `trackSlideChange(slide, SlideChange.user)` | once per slide per response | never |
+| `slide_swipe` | the **user** moved the Carousel to this slide (drag, arrow, dot) | `trackSlideChange(slide, SlideChange.user)` | once per slide per response | never |
 | `slide_auto_swipe` | **your app** moved the Carousel to this slide on its own (auto-play timer) | `trackSlideChange(slide, SlideChange.automatic)` | once per slide per response | never |
-| `default` click | the rider tapped the slide and its destination opened | `trackSlideClick(slide, creative)` | on every tap that opens | as the line item says |
+| `default` click | the user tapped the slide and its destination opened | `trackSlideClick(slide, creative)` | on every tap that opens | as the line item says |
 
-Swipes are reported in Ad Manager per slide, manual and automatic apart, together with how deep
-riders get into the Carousel. No third-party tracker ever fires on a view or a swipe.
+Ad Manager shows the swipes each slide received, manual and automatic added together, and how far
+into the Carousel users get on average. No third-party tracker ever fires on a view or a swipe.
 
 ### Which call do I make when?
 
 | What happened on screen | Call |
 |---|---|
 | The Carousel became visible (your visibility rule passed) | `sdk.fireImpression(creative.tracking)` once, then `sdk.trackSlideView(firstSlide)` |
-| The rider dragged to another slide and the pager came to rest | `sdk.trackSlideChange(slide, SlideChange.user)` |
-| The rider tapped an arrow or a dot and the pager came to rest | `sdk.trackSlideChange(slide, SlideChange.user)` |
+| The user dragged to another slide and the pager came to rest | `sdk.trackSlideChange(slide, SlideChange.user)` |
+| The user tapped an arrow or a dot and the pager came to rest | `sdk.trackSlideChange(slide, SlideChange.user)` |
 | Your auto-play timer moved to the next slide | `sdk.trackSlideChange(slide, SlideChange.automatic)` |
-| The rider dragged while auto-play was running | `sdk.trackSlideChange(slide, SlideChange.user)` (the rider moved it) |
+| The user dragged while auto-play was running | `sdk.trackSlideChange(slide, SlideChange.user)` (the user moved it) |
 | The Carousel looped back to a slide already reported | the same call as any move; the SDK sends nothing it already sent for this response |
-| The rider dragged a little and the pager snapped back to the same slide | nothing: the slide did not change |
-| The rider tapped a slide and its destination opened | `sdk.trackSlideClick(slide, creative)` |
+| The user dragged a little and the pager snapped back to the same slide | nothing: the slide did not change |
+| The user tapped a slide and its destination opened | `sdk.trackSlideClick(slide, creative)` |
 | A new decision response replaced the Carousel | start again from the first row: a new response is counted again |
 
 `trackSlideChange` sends the slide's `slide_view` first when it was not sent yet, then the swipe.
@@ -2623,13 +2623,13 @@ So a slide reached by a move needs no separate `trackSlideView`.
 
 - **Report once, after the pager comes to rest on a different slide.** Not on every scroll frame,
   not when the drag starts, not halfway. One settled move, one call. **Do not report from
-  `PageView.onPageChanged`**: it fires at the halfway point of a drag, while the rider's finger is
+  `PageView.onPageChanged`**: it fires at the halfway point of a drag, while the user's finger is
   still down and the page may still snap back. Listen for the scroll to end instead, with a
   `NotificationListener<ScrollNotification>` that waits for a `ScrollEndNotification`, and read the
   page then with `controller.page`.
 - **Your app says who moved it.** No pager API tells you whether a page changed because of a finger
   or because of your own code. Remember it yourself: set "automatic" just before your timer scrolls,
-  and treat every other move as the rider's.
+  and treat every other move as the user's.
 - **Pass the `Slide` you rendered**, never an index and never the creative.
 
 ### Example: a manual Carousel (`PageView`)
@@ -2637,7 +2637,7 @@ So a slide reached by a move needs no separate `trackSlideView`.
 A `PageView` with a `PageController`, two arrows and a row of dots. A drag, a fling, an arrow and a
 dot all end in a `ScrollEndNotification`; one `_settle` method reads the page that came to rest and
 ignores a pager that came back to the slide it started from. Arrows and dots call `animateToPage`,
-which is the rider's move.
+which is the user's move.
 
 ```dart
 import 'package:admoai/admoai.dart';
@@ -2649,7 +2649,7 @@ String? _text(Slide slide, String key) {
   return value is String && value.isNotEmpty ? value : null;
 }
 
-/// A Carousel only the rider moves: drag, arrows, dots. No timer.
+/// A Carousel only the user moves: drag, arrows, dots. No timer.
 class ManualCarousel extends StatefulWidget {
   const ManualCarousel({super.key, required this.sdk, required this.creative});
 
@@ -2702,7 +2702,7 @@ class _ManualCarouselState extends State<ManualCarousel> {
     widget.sdk.trackSlideChange(_slides[index], SlideChange.user);
   }
 
-  // Arrows and dots: the rider asked for a page. The scroll ends in a
+  // Arrows and dots: the user asked for a page. The scroll ends in a
   // ScrollEndNotification, which reports it.
   void _goTo(int index) {
     if (index < 0 || index >= _slides.length) return;
@@ -2802,7 +2802,7 @@ example, disposes the old timer).
 
 The same pager, moved by a timer. The timer marks its move automatic **before** it scrolls. A
 `ScrollStartNotification` whose `dragDetails` is not null is a finger on the pager: that move is the
-rider's, and it pauses the timer until the page settles. The timer stops when the Carousel is not
+user's, and it pauses the timer until the page settles. The timer stops when the Carousel is not
 visible (here: when the app leaves the foreground) and in `dispose`, so nothing moves, and nothing
 is reported, unseen.
 
@@ -2818,7 +2818,7 @@ String? _text(Slide slide, String key) {
   return value is String && value.isNotEmpty ? value : null;
 }
 
-/// A Carousel that plays by itself every few seconds, and that the rider can still move.
+/// A Carousel that plays by itself every few seconds, and that the user can still move.
 class AutoPlayCarousel extends StatefulWidget {
   const AutoPlayCarousel({
     super.key,
@@ -2893,7 +2893,7 @@ class _AutoPlayCarouselState extends State<AutoPlayCarousel>
     if (notification.depth != 0) return false;
     if (notification is ScrollStartNotification &&
         notification.dragDetails != null) {
-      // The rider's finger is on the Carousel during auto-play: that move is the rider's.
+      // The user's finger is on the Carousel during auto-play: that move is the user's.
       // Pause while the finger is down, and restart the countdown when the page settles.
       _nextChangeIsAutomatic = false;
       _stopTimer();
@@ -2909,7 +2909,7 @@ class _AutoPlayCarouselState extends State<AutoPlayCarousel>
     final page = _controller.page;
     // A touch that stops a moving pager ends a scroll between two pages: not a move yet.
     if (page == null || (page - page.round()).abs() > 0.01) return;
-    // Anything not started by the timer is the rider's.
+    // Anything not started by the timer is the user's.
     final change =
         _nextChangeIsAutomatic ? SlideChange.automatic : SlideChange.user;
     _nextChangeIsAutomatic = false;
@@ -2933,7 +2933,7 @@ class _AutoPlayCarouselState extends State<AutoPlayCarousel>
   Future<void> _open(Slide slide) async {
     final link = _text(slide, 'destination_url');
     if (link == null) return;
-    _stopTimer(); // the rider is leaving for the destination
+    _stopTimer(); // the user is leaving for the destination
     final opened = await launchUrl(Uri.parse(link));
     if (!mounted) return; // gone while the destination opened: never restart its timer
     if (opened) {
@@ -2982,7 +2982,7 @@ class _AutoPlayCarouselState extends State<AutoPlayCarousel>
 }
 ```
 
-Arrows and dots on an automatic Carousel are the rider's: leave `_nextChangeIsAutomatic` false and
+Arrows and dots on an automatic Carousel are the user's: leave `_nextChangeIsAutomatic` false and
 call `animateToPage`, exactly as in the manual example.
 
 ### What not to do
@@ -2994,9 +2994,9 @@ call `animateToPage`, exactly as in the manual example.
 - **Do not call `trackSlideView` and `trackSlideChange` for the same move.** `trackSlideChange`
   already sends the view.
 - **Do not report the first slide on first show as a move.** It is a view: `trackSlideView`.
-- **Do not report a rider's arrow or dot tap as `SlideChange.automatic`**, and do not report your
-  timer's move as `SlideChange.user`. The two are counted apart, and that split is what the
-  advertiser reads.
+- **Do not report a user's arrow or dot tap as `SlideChange.automatic`**, and do not report your
+  timer's move as `SlideChange.user`. The two are recorded apart. Reporting one as the other
+  makes the record wrong, and it cannot be corrected afterwards.
 - **Do not keep the timer running while the Carousel is off screen**, and cancel it in `dispose`.
 - **Do not call `fireClick` for a Carousel.** A Carousel has no creative-level click: it sends
   nothing. Use `trackSlideClick`.
@@ -3011,7 +3011,7 @@ twice has one view and two clicks.
 ### Once per response, and what is billed
 
 - **A slide's view, its `slide_swipe` and its `slide_auto_swipe` are each sent at most once for each
-  decision response.** Moving back, looping, or redrawing sends nothing more. A slide the rider
+  decision response.** Moving back, looping, or redrawing sends nothing more. A slide the user
   reaches by hand and later again by the timer records one of each. A new response carries new
   signed URLs and counts again.
 - **Views and swipes are never billed** and never fire a third-party tracker. The impression and the
