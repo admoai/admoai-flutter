@@ -404,6 +404,78 @@ void main() {
     });
   });
 
+  group('assertCreative a Preference Collector claim (IE14, schemaVersion 11)',
+      () {
+    const ulid = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
+    const claim = {'type': 'preference_collector'};
+    final at = DateTime.utc(2026, 12, 12, 10);
+
+    Map<String, dynamic> descriptor({String? launchUrl}) => {
+          'type': 'preference_collector',
+          'formId': 'form_$ulid',
+          'preparedVersionId': 'form_version_$ulid',
+          'formInstanceId': 'form_instance_$ulid',
+          'launchUrl': launchUrl ?? 'https://10.0.0.5:8080/runtime/index.html',
+          'preparationToken': 'token-abc',
+          'expiresAt': '2026-12-12T10:15:00Z',
+        };
+
+    /// The creative exactly as the SDK decodes it: both views of the same descriptor.
+    Creative creativeFrom(Map<String, dynamic>? raw) => Creative(
+          contents: [],
+          advertiser: Advertiser(name: 'A'),
+          tracking: Tracking(),
+          interactiveExperience: InteractiveExperience.tryFromJson(raw),
+          formExperience: FormExperience.tryFromJson(raw),
+        );
+
+    void run(Map<String, dynamic>? raw, {Object? expected = claim}) =>
+        assertCreative(
+            creativeFrom(raw), {'interactiveExperience': expected}, [],
+            responseReceivedAt: at);
+
+    test('passes on a well-formed survey descriptor', () {
+      expect(() => run(descriptor()), returnsNormally);
+      expect(
+          () => run(descriptor(), expected: {
+                'type': 'preference_collector',
+                'prefillAttributeKeys': <String>[],
+              }),
+          returnsNormally,
+          reason: 'an empty list says the same as no list');
+    });
+
+    test('a claim listing prefill keys cannot hold for a survey', () {
+      expect(
+          () => run(descriptor(), expected: {
+                'type': 'preference_collector',
+                'prefillAttributeKeys': ['email'],
+              }),
+          throwsA(isA<StateError>()
+              .having((e) => e.message, 'message', contains('carries none'))));
+    });
+
+    test('a missing or lead descriptor fails the survey claim', () {
+      expect(() => run(null), throwsStateError);
+      expect(() => run({...descriptor(), 'type': 'lead_generation'}),
+          throwsStateError);
+    });
+
+    test('an expired or query-carrying survey launch fails', () {
+      expect(
+          () => assertCreative(
+              creativeFrom(descriptor()), {'interactiveExperience': claim}, [],
+              responseReceivedAt: DateTime.utc(2026, 12, 12, 11)),
+          throwsStateError);
+      expect(() => run(descriptor(launchUrl: 'https://h/x?q=1')),
+          throwsStateError);
+    });
+
+    test('false fails when the creative carries a survey', () {
+      expect(() => run(descriptor(), expected: false), throwsStateError);
+    });
+  });
+
   group('resolveLeadGenBaseUrl', () {
     final lan = InternetAddress('192.168.1.20');
     final lo = InternetAddress('127.0.0.1');

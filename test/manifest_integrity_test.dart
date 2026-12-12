@@ -51,14 +51,14 @@ void main() {
     }
   });
 
-  /// `schemaVersion` 2 added `fixtureScenarios` (3 added their `slideTracking`, 4 the live standard-format keys, 5 the live Carousel keys, 6 request.device and list values in request.custom, 7 request.interactiveExperience, 8 expect.creative.interactiveExperience, 9 latencyPair, 10 request.interactiveExperience.supportedTypes); the live runner refuses any other version and
+  /// `schemaVersion` 2 added `fixtureScenarios` (3 added their `slideTracking`, 4 the live standard-format keys, 5 the live Carousel keys, 6 request.device and list values in request.custom, 7 request.interactiveExperience, 8 expect.creative.interactiveExperience, 9 latencyPair, 10 request.interactiveExperience.supportedTypes, 11 a type-only expect.creative.interactiveExperience); the live runner refuses any other version and
   /// fixture_scenarios_test.dart interprets them, so both are pinned here against the vendored copy.
   test('the fixture scenarios are structurally valid', () {
     final root = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
     expect(
       root['schemaVersion'],
-      equals(10),
-      reason: 'this SDK vendors a schemaVersion 10 manifest',
+      equals(11),
+      reason: 'this SDK vendors a schemaVersion 11 manifest',
     );
 
     final fixtureScenarios =
