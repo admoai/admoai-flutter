@@ -27,8 +27,9 @@ import 'journey_e2e_harness.dart';
 /// The manifest `schemaVersion`s this runner executes. 7 is 6 plus `request.interactiveExperience`
 /// (@admoai/sdk-scenarios 4.0.0); 8 adds `expect.creative.interactiveExperience` (4.1.0); 9 adds
 /// `latencyPair` on a live scenario (4.3.0); 10 adds `request.interactiveExperience.supportedTypes`
-/// (4.6.0).
-const supportedSchemaVersions = {6, 7, 8, 9, 10};
+/// (4.6.0); 11 lets `expect.creative.interactiveExperience` omit `prefillAttributeKeys` (the
+/// descriptor then carries none); 12 adds the `slideChange` step of `slideTracking`.
+const supportedSchemaVersions = {6, 7, 8, 9, 10, 11, 12};
 
 /// Throws a [StateError] naming the fix when [schemaVersion] is not one this runner executes.
 void requireSupportedSchemaVersion(Object? schemaVersion) {
@@ -37,7 +38,7 @@ void requireSupportedSchemaVersion(Object? schemaVersion) {
     'scenarios.json is schemaVersion $schemaVersion; this runner knows schemaVersion '
     '${(supportedSchemaVersions.toList()..sort()).join(' and ')} (the live expect.creative keys metadata, templateKey, contentKeys, '
     'styleIn, journeyStageKey, slides and clickKeys, and slideTracking on a live scenario; request.device and a request.custom[].value that is a list of strings; '
-    'and, from schemaVersion 7, request.interactiveExperience sent through the Lead Generation opt-in, from schemaVersion 8 expect.creative.interactiveExperience, and from schemaVersion 9 latencyPair, from schemaVersion 10 request.interactiveExperience.supportedTypes sent through the per-type declarations); fixtureScenarios and their slideTracking run as unit tests in '
+    'and, from schemaVersion 7, request.interactiveExperience sent through the Lead Generation opt-in, from schemaVersion 8 expect.creative.interactiveExperience, and from schemaVersion 9 latencyPair, from schemaVersion 10 request.interactiveExperience.supportedTypes sent through the per-type declarations, from schemaVersion 11 expect.creative.interactiveExperience without prefillAttributeKeys, and from schemaVersion 12 the slideChange step of slideTracking); fixtureScenarios and their slideTracking run as unit tests in '
     'test/fixture_scenarios_test.dart',
   );
 }
@@ -597,7 +598,8 @@ Future<void> _checkEngineAccepts(RecordingClient client, int sent) async {
 // A live `slideTracking` replays what an app does with a served Carousel through the SDK's public
 // slide helpers, on the creative decoded from the live response: `slideView: n` ->
 // `trackSlideView(slides[n-1])`, `slideClick: n` -> `trackSlideClick(slides[n-1], creative)`,
-// `fireClick: null|key` -> `fireClick`. `expect.beacons` is the exact ordered list of first-party
+// `slideChange: {slide: n, change: user|automatic}` -> `trackSlideChange(slides[n-1], change)`
+// (schemaVersion 12), `fireClick: null|key` -> `fireClick`. `expect.beacons` is the exact ordered list of first-party
 // beacons dispatched, each URL mapped back to `{slide, view|click}` by matching the creative's
 // slide tracker URLs. `engineAcceptsEveryBeacon` is the pinTracking definition: the engine
 // answered every tracking GET and none with a status of 400 or more.
@@ -660,6 +662,14 @@ Future<void> runSlideTracking(
       check(n >= 1 && n <= creative.slides.length,
           'the creative has a slide $n (got ${creative.slides.length})');
       sdk.trackSlideClick(creative.slides[n - 1], creative);
+    } else if (step.containsKey('slideChange')) {
+      final parsed = parseSlideChange(step['slideChange']);
+      check(!parsed.isMalformed,
+          'a well-formed slideChange step (${parsed.problem})');
+      final n = parsed.slide!;
+      check(n >= 1 && n <= creative.slides.length,
+          'the creative has a slide $n (got ${creative.slides.length})');
+      sdk.trackSlideChange(creative.slides[n - 1], parsed.change!);
     } else if (step.containsKey('fireClick')) {
       final key = step['fireClick'];
       if (key is String) {
@@ -936,6 +946,7 @@ List<String> validateScenarioShape(Map<String, dynamic> entry) {
     problems.addAll(_interactiveExperienceProblems(
         request['interactiveExperience'], unknownIn));
   }
+  problems.addAll(slideTrackingStepProblems(entry['slideTracking']));
   if (entry.containsKey('latencyPair')) {
     problems.addAll(latencyPairShapeProblems(entry['latencyPair']));
   }
@@ -947,7 +958,9 @@ List<String> validateScenarioShape(Map<String, dynamic> entry) {
   return problems;
 }
 
-/// `expect.creative.interactiveExperience`: `false`, or `{type: string, prefillAttributeKeys: string[]}`.
+/// `expect.creative.interactiveExperience`: `false`, or `{type: string, prefillAttributeKeys?: string[]}`.
+/// From schemaVersion 11 `prefillAttributeKeys` may be left out: `{type}` alone asserts the type and
+/// that the descriptor carries no prefill attribute keys.
 List<String> _expectInteractiveExperienceProblems(Object? claim) {
   if (claim == false) return const [];
   const where = 'expect.creative.interactiveExperience';
@@ -964,9 +977,10 @@ List<String> _expectInteractiveExperienceProblems(Object? claim) {
     problems.add('$where.type is a string (got ${claim['type']})');
   }
   final keys = claim['prefillAttributeKeys'];
-  if (keys is! List || keys.any((k) => k is! String)) {
-    problems
-        .add('$where.prefillAttributeKeys is a list of strings (got $keys)');
+  if (claim.containsKey('prefillAttributeKeys') &&
+      (keys is! List || keys.any((k) => k is! String))) {
+    problems.add(
+        '$where.prefillAttributeKeys is a list of strings when present (got $keys)');
   }
   return problems;
 }
@@ -1109,7 +1123,12 @@ void _checkInteractiveExperience(Object? claim, InteractiveExperience? actual,
   check(lead.type == want['type'],
       '$where.type is "${want['type']}" (got "${lead.type}")');
   final keys = lead.prefillAttributeKeys.map((k) => k.wireName).toList();
-  final wantKeys = (want['prefillAttributeKeys'] as List).cast<String>();
+  // Absent means "none": a `{type}` claim asserts that no key is prefilled.
+  final claimed = want['prefillAttributeKeys'];
+  check(
+      claimed == null || (claimed is List && claimed.every((k) => k is String)),
+      '$where.prefillAttributeKeys is a list of strings when present (got $claimed)');
+  final wantKeys = ((claimed as List?) ?? const <String>[]).cast<String>();
   check(
       keys.length == wantKeys.length &&
           [for (var i = 0; i < keys.length; i++) keys[i] == wantKeys[i]]

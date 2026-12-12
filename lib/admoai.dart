@@ -1,6 +1,7 @@
 export 'src/admoai.dart';
 export 'src/api_client.dart';
 export 'src/configs.dart';
+export 'src/slide_change.dart';
 export 'src/version.dart';
 export 'src/models/audience_signals.dart' hide normalizeCarrier;
 export 'src/models/decision_request.dart';

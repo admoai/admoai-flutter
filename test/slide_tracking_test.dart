@@ -12,6 +12,24 @@ import 'support/dispatch_recording_client.dart';
 //   I want one call per slide view and per slide click
 //   So that each slide is counted once per served response and every tap is billed once
 //
+// Feature: A user's move and an automatic move are reported apart
+//   As a publisher's tech team
+//   I want to say who moved the Carousel to the slide now on screen
+//   So that a user's swipe and an auto-play advance are counted separately, once per slide
+//
+//   Scenario: A user swipes to a slide not yet seen
+//     When the app reports a user move to slide 2
+//     Then the slide's view is sent, then its swipe, and nothing else
+//   Scenario: An auto-play timer advances to a slide
+//     When the app reports an automatic move to slide 2
+//     Then the slide's view is sent, then its auto-swipe, never a swipe
+//   Scenario: Each kind of move is counted once per slide per response
+//     When the same move to the same slide is reported again
+//     Then nothing is sent, and a new response counts again
+//   Scenario: The first show is not a move
+//     When the app reports slide 1 as viewed
+//     Then no swipe of either kind is sent
+//
 // The shared cross-SDK scenarios (F16-F20) run in `fixture_scenarios_test.dart`; these tests
 // pin the same rules on hand-built creatives, plus the edges the manifest does not name.
 // Mirrors the iOS suite (`SlideTrackingTests.swift`).
@@ -22,15 +40,23 @@ void main() {
     int n, {
     bool views = true,
     bool clicks = true,
+    bool swipe = false,
+    bool autoSwipe = false,
   }) {
     return {
       'slideId': 'slide_$n',
       'position': n,
       'contents': <dynamic>[],
       'tracking': {
-        if (views)
+        if (views || swipe || autoSwipe)
           'views': [
-            {'key': 'slide_view', 'url': 'https://t/slide$n/view'},
+            if (views) {'key': 'slide_view', 'url': 'https://t/slide$n/view'},
+            if (swipe) {'key': 'slide_swipe', 'url': 'https://t/slide$n/swipe'},
+            if (autoSwipe)
+              {
+                'key': 'slide_auto_swipe',
+                'url': 'https://t/slide$n/autoswipe',
+              },
           ],
         if (clicks)
           'clicks': [
@@ -371,4 +397,203 @@ void main() {
       expect(client.dispatched, ['https://t/rich/view']);
     },
   );
+  // ---- slide changes ----
+
+  Creative swipeCreative([int slides = 2]) => creative([
+        for (var n = 1; n <= slides; n++)
+          slideJson(n, swipe: true, autoSwipe: true),
+      ]);
+
+  test('a user move to an unseen slide sends the view then the swipe',
+      () async {
+    final c = swipeCreative();
+    final (sdk, client, _) = sdkWithCapture();
+
+    sdk.trackSlideChange(c.slides[1], SlideChange.user);
+    await settle();
+
+    expect(client.dispatched, [
+      'https://t/slide2/view',
+      'https://t/slide2/swipe',
+    ]);
+  });
+
+  test('an automatic move sends the view then the auto-swipe, never the swipe',
+      () async {
+    final c = swipeCreative();
+    final (sdk, client, _) = sdkWithCapture();
+
+    sdk.trackSlideChange(c.slides[1], SlideChange.automatic);
+    await settle();
+
+    expect(client.dispatched, [
+      'https://t/slide2/view',
+      'https://t/slide2/autoswipe',
+    ]);
+    expect(client.dispatched, isNot(contains('https://t/slide2/swipe')));
+  });
+
+  test('a user move to an already viewed slide sends only the swipe', () async {
+    final c = swipeCreative();
+    final (sdk, client, _) = sdkWithCapture();
+    sdk.trackSlideView(c.slides[1]);
+    await settle();
+    client.dispatched.clear();
+
+    sdk.trackSlideChange(c.slides[1], SlideChange.user);
+    await settle();
+
+    expect(client.dispatched, ['https://t/slide2/swipe']);
+  });
+
+  test('the same move to the same slide is sent once per response', () async {
+    final c = swipeCreative();
+    final (sdk, client, _) = sdkWithCapture();
+
+    sdk.trackSlideChange(c.slides[1], SlideChange.user);
+    sdk.trackSlideChange(c.slides[1], SlideChange.user);
+    sdk.trackSlideChange(c.slides[0], SlideChange.automatic);
+    sdk.trackSlideChange(c.slides[0], SlideChange.automatic);
+    await settle();
+
+    expect(client.dispatched, [
+      'https://t/slide2/view',
+      'https://t/slide2/swipe',
+      'https://t/slide1/view',
+      'https://t/slide1/autoswipe',
+    ]);
+  });
+
+  test('a user move then an automatic move to one slide sends each kind once',
+      () async {
+    final c = swipeCreative();
+    final (sdk, client, _) = sdkWithCapture();
+
+    sdk.trackSlideChange(c.slides[1], SlideChange.user);
+    sdk.trackSlideChange(c.slides[1], SlideChange.automatic);
+    sdk.trackSlideChange(c.slides[1], SlideChange.user);
+    sdk.trackSlideChange(c.slides[1], SlideChange.automatic);
+    await settle();
+
+    expect(client.dispatched, [
+      'https://t/slide2/view',
+      'https://t/slide2/swipe',
+      'https://t/slide2/autoswipe',
+    ]);
+  });
+
+  test('the first show sends no swipe of either kind', () async {
+    final c = swipeCreative();
+    final (sdk, client, _) = sdkWithCapture();
+
+    sdk.trackSlideView(c.slides[0]);
+    sdk.trackSlideViews(c.slides);
+    await settle();
+
+    expect(client.dispatched, [
+      'https://t/slide1/view',
+      'https://t/slide2/view',
+    ]);
+  });
+
+  test(
+      'a slide without swipe entries sends the view only, and an untracked '
+      'slide nothing', () async {
+    final c = creative([
+      slideJson(1),
+      {'slideId': 'slide_2', 'position': 2, 'contents': <dynamic>[]},
+    ]);
+    final (sdk, client, _) = sdkWithCapture();
+
+    sdk.trackSlideChange(c.slides[0], SlideChange.user);
+    sdk.trackSlideChange(c.slides[0], SlideChange.automatic);
+    sdk.trackSlideChange(c.slides[1], SlideChange.user);
+    sdk.trackSlideChange(c.slides[1], SlideChange.automatic);
+    await settle();
+
+    expect(
+      client.dispatched,
+      ['https://t/slide1/view'],
+      reason: 'an older engine: the view only, nothing throws',
+    );
+  });
+
+  test('a slide change with no tracking at all is a no-op', () async {
+    final c = creative([slideJson(1, views: false, clicks: false)]);
+    final (sdk, client, _) = sdkWithCapture();
+
+    sdk.trackSlideChange(c.slides[0], SlideChange.user);
+    await settle();
+
+    expect(client.dispatched, isEmpty);
+  });
+
+  test('a slide change never fans out third-party trackers', () async {
+    final c = swipeCreative();
+    final (sdk, client, _) = sdkWithCapture();
+
+    sdk.trackSlideChange(c.slides[0], SlideChange.user);
+    sdk.trackSlideChange(c.slides[1], SlideChange.automatic);
+    await settle();
+
+    expect(client.dispatched, hasLength(4));
+    expect(client.dispatched.every((u) => u.startsWith('https://t/')), isTrue);
+  });
+
+  test('a new response counts the same slide again', () async {
+    final first = swipeCreative();
+    final second = creative([
+      {
+        'slideId': 'slide_1',
+        'position': 1,
+        'contents': <dynamic>[],
+        'tracking': {
+          'views': [
+            {'key': 'slide_view', 'url': 'https://t/r2/slide1/view'},
+            {'key': 'slide_swipe', 'url': 'https://t/r2/slide1/swipe'},
+          ],
+        },
+      },
+    ]);
+    final (sdk, client, _) = sdkWithCapture();
+
+    sdk.trackSlideChange(first.slides[0], SlideChange.user);
+    await settle();
+    client.dispatched.clear();
+    sdk.trackSlideChange(second.slides[0], SlideChange.user);
+    await settle();
+
+    expect(client.dispatched, [
+      'https://t/r2/slide1/view',
+      'https://t/r2/slide1/swipe',
+    ]);
+  });
+
+  test('interleaved moves and views send the view once and before the swipe',
+      () async {
+    final c = swipeCreative(1);
+    final (sdk, client, _) = sdkWithCapture();
+    final slide = c.slides[0];
+
+    await Future.wait([
+      for (var i = 0; i < 16; i++)
+        Future<void>(() {
+          if (i % 3 == 0) {
+            sdk.trackSlideView(slide);
+          } else {
+            sdk.trackSlideChange(
+              slide,
+              i % 2 == 0 ? SlideChange.user : SlideChange.automatic,
+            );
+          }
+        }),
+    ]);
+    await settle();
+
+    final urls = client.dispatched;
+    expect(urls.where((u) => u == 'https://t/slide1/view'), hasLength(1));
+    expect(urls.where((u) => u == 'https://t/slide1/swipe'), hasLength(1));
+    expect(urls.where((u) => u == 'https://t/slide1/autoswipe'), hasLength(1));
+    expect(urls.first, 'https://t/slide1/view');
+  });
 }

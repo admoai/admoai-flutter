@@ -130,13 +130,14 @@ void main() {
     expect(_json(body).containsKey('interactiveExperience'), isFalse);
   });
 
-  test('schemaVersion 10 is accepted and 11 refused', () {
-    for (final v in [6, 7, 8, 9, 10]) {
+  test('schemaVersion 6 to 12 is accepted and 13 refused', () {
+    for (final v in [6, 7, 8, 9, 10, 11, 12]) {
       expect(() => requireSupportedSchemaVersion(v), returnsNormally);
     }
-    expect(() => requireSupportedSchemaVersion(11), throwsStateError);
+    expect(() => requireSupportedSchemaVersion(5), throwsStateError);
+    expect(() => requireSupportedSchemaVersion(13), throwsStateError);
     try {
-      requireSupportedSchemaVersion(11);
+      requireSupportedSchemaVersion(13);
     } on StateError catch (e) {
       expect(e.message, contains('supportedTypes'));
     }
@@ -245,6 +246,15 @@ void main() {
       expect(shape({'prefillAttributeKeys': <String>[]}), isNotEmpty);
       expect(shape(true), isNotEmpty);
     });
+
+    test('schemaVersion 11: the type alone is accepted', () {
+      expect(shape({'type': 'lead_generation'}), isEmpty);
+      expect(
+          shape({'type': 'lead_generation', 'prefillAttributeKeys': 'email'}),
+          isNotEmpty,
+          reason: 'present but not a list is still refused');
+      expect(shape({}), isNotEmpty, reason: 'the type is still required');
+    });
   });
 
   group('assertCreative expect.creative.interactiveExperience', () {
@@ -295,6 +305,23 @@ void main() {
     test('false passes with no descriptor and fails with one', () {
       expect(() => run(null, null, expected: false), returnsNormally);
       expect(() => run(null, experience(), expected: false), throwsStateError);
+    });
+
+    test('schemaVersion 11: the type alone asserts no prefill keys', () {
+      const typeOnly = {'type': 'lead_generation'};
+      expect(() => run(null, experience(keys: const []), expected: typeOnly),
+          returnsNormally);
+      expect(
+          () => run(null, experience(), expected: typeOnly), throwsStateError,
+          reason: 'a descriptor carrying prefill keys fails a type-only claim');
+      expect(() => run(null, null, expected: typeOnly), throwsStateError);
+      expect(
+          () => run(null, experience(), expected: {
+                'type': 'lead_generation',
+                'prefillAttributeKeys': 'email'
+              }),
+          throwsStateError,
+          reason: 'present but not a list is still refused');
     });
 
     test('a missing descriptor fails the object claim', () {
