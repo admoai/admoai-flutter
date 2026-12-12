@@ -2,6 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:admoai/admoai.dart';
+import 'package:admoai/src/models/form_experience.dart'
+    show formExperienceLaunch;
 import 'package:admoai/src/models/interactive_experience.dart'
     show leadGenerationLaunch;
 
@@ -1104,8 +1106,61 @@ final _formInstanceIdPattern =
     RegExp(r'^form_instance_[0-9A-HJKMNP-TV-Z]{26}$');
 
 /// Asserts `expect.creative.interactiveExperience` through the decoded descriptor, never raw JSON.
-void _checkInteractiveExperience(Object? claim, InteractiveExperience? actual,
-    DateTime receivedAt, List<String> notes) {
+/// A Lead Generation claim reads [Creative.interactiveExperience]; any other type (a Preference
+/// Collector survey) reads [Creative.formExperience], the only public view of it.
+void _checkInteractiveExperience(
+    Object? claim, Creative creative, DateTime receivedAt, List<String> notes) {
+  if (claim is Map && claim['type'] != LeadGenerationExperience.wireType) {
+    _checkFormExperience(claim, creative, receivedAt, notes);
+    return;
+  }
+  _checkLeadGenerationExperience(
+      claim, creative.interactiveExperience, receivedAt, notes);
+}
+
+/// A survey claim is `{type}` alone (schemaVersion 11): a survey descriptor carries no prefill
+/// attribute keys, so a claim listing any cannot hold. The closed [InteractiveExperience] gains no
+/// case for it: that view stays an [UnsupportedInteractiveExperience] of the same type.
+void _checkFormExperience(
+    Map claim, Creative creative, DateTime receivedAt, List<String> notes) {
+  const where = 'expect.creative.interactiveExperience';
+  final wantType = claim['type'];
+  final claimed = claim['prefillAttributeKeys'];
+  check(claimed == null || (claimed is List && claimed.isEmpty),
+      '$where.prefillAttributeKeys is absent or empty for a "$wantType" descriptor, which carries none (got $claimed)');
+  final form = creative.formExperience;
+  check(form != null,
+      '$where: the creative carries a form experience of type "$wantType" (got none)');
+  check(form!.type.wireName == wantType,
+      '$where.type is "$wantType" (got "${form.type.wireName}")');
+  final ie = creative.interactiveExperience;
+  check(ie is UnsupportedInteractiveExperience && ie.type == wantType,
+      '$where: creative.interactiveExperience stays an UnsupportedInteractiveExperience of type "$wantType" (got $ie)');
+  check(_formIdPattern.hasMatch(form.formId),
+      '$where.formId matches ${_formIdPattern.pattern} (got ${form.formId})');
+  check(_preparedVersionIdPattern.hasMatch(form.preparedVersionId),
+      '$where.preparedVersionId matches ${_preparedVersionIdPattern.pattern} (got ${form.preparedVersionId})');
+  check(_formInstanceIdPattern.hasMatch(form.formInstanceId),
+      '$where.formInstanceId matches ${_formInstanceIdPattern.pattern} (got ${form.formInstanceId})');
+  final launch = formExperienceLaunch(form);
+  check(launch.launchUrl.isAbsolute,
+      '$where.launchUrl is absolute (got ${launch.launchUrl})');
+  check(launch.launchUrl.scheme == 'https',
+      '$where.launchUrl is https (got ${launch.launchUrl.scheme})');
+  check(!launch.launchUrl.hasQuery,
+      '$where.launchUrl has no query (got ${launch.launchUrl})');
+  check(!launch.launchUrl.hasFragment,
+      '$where.launchUrl has no fragment (got ${launch.launchUrl})');
+  check(launch.preparationToken.isNotEmpty,
+      '$where.preparationToken is non-empty');
+  check(form.expiresAt.isAfter(receivedAt),
+      '$where.expiresAt ${form.expiresAt.toIso8601String()} is after the response arrived at ${receivedAt.toUtc().toIso8601String()}');
+  notes.add(
+      '$wantType form ${form.formId}, expires ${form.expiresAt.toIso8601String()}');
+}
+
+void _checkLeadGenerationExperience(Object? claim,
+    InteractiveExperience? actual, DateTime receivedAt, List<String> notes) {
   const where = 'expect.creative.interactiveExperience';
   if (claim == false) {
     check(actual == null,
@@ -1197,11 +1252,8 @@ void _assertCreative(
     checkClickKeys('expect.creative', e['clickKeys'], creative);
   }
   if (e.containsKey('interactiveExperience')) {
-    _checkInteractiveExperience(
-        e['interactiveExperience'],
-        creative.interactiveExperience,
-        responseReceivedAt ?? DateTime.now(),
-        notes);
+    _checkInteractiveExperience(e['interactiveExperience'], creative,
+        responseReceivedAt ?? DateTime.now(), notes);
   }
   if (e['requireMetadata'] == true) {
     final m = creative.metadata;
