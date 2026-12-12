@@ -3415,6 +3415,69 @@
       }
     },
     {
+      "id": "IE17",
+      "title": "a Journey screen that is a survey is served with the descriptor that opens it",
+      "comment": "The survey counterpart of IE7 (#8385). A Journey whose screen is the Preference Collector standard starts only when its whole deal can serve and its survey is ready; the served screen carries the same type-only descriptor a survey Ad does (IE14). Live runs need the `sdk_ie_journey_preference_collector` placement of the mock seed, an engine with Preference Collector on and the interactive-experience token key set.",
+      "request": {
+        "apiVersion": "2025-11-01",
+        "placements": [
+          {
+            "key": "sdk_ie_journey_preference_collector"
+          }
+        ],
+        "session": "auto",
+        "journeyOpt": "in",
+        "interactiveExperience": {
+          "supported": true,
+          "availableAttributeKeys": [],
+          "supportedTypes": [
+            "preference_collector"
+          ]
+        }
+      },
+      "expect": {
+        "outcome": "served",
+        "decisions": 1,
+        "creative": {
+          "journey": true,
+          "templateKey": "preference_collector",
+          "interactiveExperience": {
+            "type": "preference_collector"
+          }
+        }
+      }
+    },
+    {
+      "id": "IE18",
+      "title": "a Journey whose screen is a survey is never started for an app that declares lead forms only",
+      "comment": "The mirror of IE17 (#8385, PC-BR-128): an app that did not list surveys cannot open the screen, so the whole Journey is not offered. Same placement and engine prerequisites as IE17 (`sdk_ie_journey_preference_collector` of the mock seed).",
+      "request": {
+        "apiVersion": "2025-11-01",
+        "placements": [
+          {
+            "key": "sdk_ie_journey_preference_collector"
+          }
+        ],
+        "session": "auto",
+        "journeyOpt": "in",
+        "interactiveExperience": {
+          "supported": true,
+          "availableAttributeKeys": [
+            "fullName",
+            "email",
+            "phone"
+          ],
+          "supportedTypes": [
+            "lead_generation"
+          ]
+        }
+      },
+      "expect": {
+        "outcome": "noAd",
+        "decisions": 1
+      }
+    },
+    {
       "id": "BAL1",
       "title": "a paid ad is not served once its advertiser has spent its whole deposit on Journeys",
       "comment": "From 2025-11-01 an advertiser's balance is its deposits minus its standard-ad spend minus its Journey spend. The placement's only ad is paid and its advertiser deposited exactly what its Journey has spent; 2025-01-01 keeps ignoring Journey spend on purpose.",
