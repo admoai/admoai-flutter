@@ -3,7 +3,7 @@
 #
 Pod::Spec.new do |s|
   s.name             = 'admoai'
-  s.version          = '0.10.0'
+  s.version          = '0.11.0'
   s.summary          = 'AdMoai Flutter SDK native code: device signals and the Lead Generation secure form view.'
   s.description      = <<-DESC
 Native platform channels for the AdMoai Flutter SDK: coarse device category and the Lead Generation secure form view.
