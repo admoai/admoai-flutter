@@ -205,8 +205,8 @@ void main() {
       expect(captured!.headers['user-agent'], startsWith('AdMoaiSDK/'));
     });
 
-    test('sdkVersion constant matches expected v0.10.0', () {
-      expect(sdkVersion, equals('0.10.0'));
+    test('sdkVersion constant matches expected v0.11.0', () {
+      expect(sdkVersion, equals('0.11.0'));
     });
   });
 

@@ -43,7 +43,7 @@ Add this to your package's pubspec.yaml file:
 
 ```yaml
 dependencies:
-  admoai: ^0.10.0
+  admoai: ^0.11.0
 ```
 
 Then run:
