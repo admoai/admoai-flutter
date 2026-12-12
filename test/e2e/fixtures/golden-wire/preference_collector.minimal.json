@@ -1,0 +1,67 @@
+{
+  "success": true,
+  "data": [
+    {
+      "placement": "home_feed",
+      "creatives": [
+        {
+          "contents": [
+            {
+              "key": "image",
+              "type": "image",
+              "value": "https://cdn.admoai.com/media/andes-solar-roof.jpg"
+            }
+          ],
+          "advertiser": {
+            "name": "Andes Solar",
+            "legalName": "Andes Solar SpA",
+            "logoUrl": "https://cdn.admoai.com/media/andes-solar-logo.png"
+          },
+          "template": {
+            "key": "preference_collector",
+            "style": "preference_collector"
+          },
+          "tracking": {
+            "impressions": [
+              {
+                "key": "default",
+                "url": "https://api.admoai.com/v1/tracking?e=tok.preference_collector.minimal.impression"
+              }
+            ],
+            "clicks": [
+              {
+                "key": "default",
+                "url": "https://api.admoai.com/v1/tracking?e=tok.preference_collector.minimal.click"
+              }
+            ],
+            "custom": []
+          },
+          "metadata": {
+            "adId": "ad_01JDK3M7V2Q9R4T6W8Y0KGAD03",
+            "creativeId": "creative_01JDK3M7V2Q9R4T6W8Y0KGCR03",
+            "advertiserId": "advertiser_01JDH6ZQ4X0N8C3VQ5S4T1KGAD",
+            "placementId": "placement_01JDGX7Z9JHJR8PN9HZJPDNFWA",
+            "templateId": "template_01K5P0NS0RED91NST4ND4RD008",
+            "priority": "standard",
+            "language": "en",
+            "format": "native",
+            "effectiveStandardFormatKey": "preference_collector",
+            "effectiveStandardFormatVersion": 1,
+            "templateSource": "admoai_standard"
+          },
+          "interactiveExperience": {
+            "type": "preference_collector",
+            "formId": "form_01JDK3M7V2Q9R4T6W8Y0KGF003",
+            "preparedVersionId": "form_version_01JDK3M7V2Q9R4T6W8Y0KGV003",
+            "formInstanceId": "form_instance_01JDK3M7V2Q9R4T6W8Y0KGN003",
+            "launchUrl": "https://api.admoai.com/v1/interactive-experiences/form",
+            "preparationToken": "tok.preference_collector.minimal.preparation",
+            "expiresAt": "2026-11-12T15:15:00Z"
+          }
+        }
+      ]
+    }
+  ],
+  "errors": null,
+  "warnings": null
+}

@@ -1,0 +1,82 @@
+{
+  "success": true,
+  "data": [
+    {
+      "placement": "home_feed",
+      "creatives": [
+        {
+          "contents": [
+            {
+              "key": "image",
+              "type": "image",
+              "value": "https://cdn.admoai.com/media/andes-solar-roof.jpg"
+            },
+            {
+              "key": "headline",
+              "type": "text",
+              "value": "Which energy plan suits your home?"
+            },
+            {
+              "key": "supporting_text",
+              "type": "text",
+              "value": "Three quick questions, under a minute."
+            },
+            {
+              "key": "cta_text",
+              "type": "text",
+              "value": "Start the survey"
+            }
+          ],
+          "advertiser": {
+            "name": "Andes Solar",
+            "legalName": "Andes Solar SpA",
+            "logoUrl": "https://cdn.admoai.com/media/andes-solar-logo.png"
+          },
+          "template": {
+            "key": "preference_collector",
+            "style": "preference_collector"
+          },
+          "tracking": {
+            "impressions": [
+              {
+                "key": "default",
+                "url": "https://api.admoai.com/v1/tracking?e=tok.preference_collector.full.impression"
+              }
+            ],
+            "clicks": [
+              {
+                "key": "default",
+                "url": "https://api.admoai.com/v1/tracking?e=tok.preference_collector.full.click"
+              }
+            ],
+            "custom": []
+          },
+          "metadata": {
+            "adId": "ad_01JDK3M7V2Q9R4T6W8Y0KGAD04",
+            "creativeId": "creative_01JDK3M7V2Q9R4T6W8Y0KGCR04",
+            "advertiserId": "advertiser_01JDH6ZQ4X0N8C3VQ5S4T1KGAD",
+            "placementId": "placement_01JDGX7Z9JHJR8PN9HZJPDNFWA",
+            "templateId": "template_01K5P0NS0RED91NST4ND4RD008",
+            "priority": "standard",
+            "language": "en",
+            "format": "native",
+            "effectiveStandardFormatKey": "preference_collector",
+            "effectiveStandardFormatVersion": 1,
+            "templateSource": "admoai_standard"
+          },
+          "interactiveExperience": {
+            "type": "preference_collector",
+            "formId": "form_01JDK3M7V2Q9R4T6W8Y0KGF004",
+            "preparedVersionId": "form_version_01JDK3M7V2Q9R4T6W8Y0KGV004",
+            "formInstanceId": "form_instance_01JDK3M7V2Q9R4T6W8Y0KGN004",
+            "launchUrl": "https://api.admoai.com/v1/interactive-experiences/form",
+            "preparationToken": "tok.preference_collector.full.preparation",
+            "expiresAt": "2026-11-12T15:15:00Z"
+          }
+        }
+      ]
+    }
+  ],
+  "errors": null,
+  "warnings": null
+}
