@@ -28,6 +28,10 @@
                   "tracking": {
                     "views": [
                       {
+                        "key": "slide_swipe",
+                        "url": "https://api.admoai.com/v1/tracking?e=tok.carousel.derived.slide1.slide_swipe"
+                      },
+                      {
                         "key": "slide_view",
                         "url": "https://api.admoai.com/v1/tracking?e=tok.carousel.derived.slide1.slide_view"
                       }
@@ -57,6 +61,10 @@
                   ],
                   "tracking": {
                     "views": [
+                      {
+                        "key": "slide_swipe",
+                        "url": "https://api.admoai.com/v1/tracking?e=tok.carousel.derived.slide2.slide_swipe"
+                      },
                       {
                         "key": "slide_view",
                         "url": "https://api.admoai.com/v1/tracking?e=tok.carousel.derived.slide2.slide_view"

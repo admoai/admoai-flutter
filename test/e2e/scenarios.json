@@ -1,6 +1,6 @@
 {
   "schemaVersion": 10,
-  "description": "Shared cross-SDK E2E scenario manifest. ONE definition, executed by a thin interpreter in each SDK, so the three suites cannot drift. Declarative only: given a request, expect an outcome. Sponsored Pin tracking scenarios add `pinTracking`: the point-tracking calls an app makes on the served pins, as data, and the beacons that must reach the engine. Procedural scenarios (log capture, concurrency, retry, TTL waits) stay hand-written per SDK. Mirrored byte-identically into all three repos; a checksum test fails the build if the copies diverge. Every expected value here was verified against a live local decision-engine before being written. `fixtureScenarios` (schemaVersion 2) run offline: each decodes one golden decision-wire file (ui/platform/lib/ad-formats/golden-wire in adhub, shipped in this package under fixtures/golden-wire/) after optional `edits`, and asserts what the publisher's app reads from the decoded creative. `contentKeys` is the exact set of plain content keys (slides and matched points are asserted through their own fields); a key in `contentKeysAbsent` must decode as absent (null), never as an empty string or a placeholder; a null in `metadata` means absent. A runner that does not execute fixtureScenarios must refuse schemaVersion 2. A fixture scenario may add `slideTracking` (package 1.3.0, schemaVersion 3; a runner that does not execute it must refuse schemaVersion 3): `steps` the app takes on the decoded creative (`slideView`/`slideClick` with a 1-based slide index, `newResponse`, `fireClick` with a key or null for no key, `custom` with a key) and the beacons that must be dispatched: `beacons` is the exact ordered list of first-party beacons, each named by the tracker it must be (`slide`+`view`/`click`, or creative `click`/`custom`, with `response`), and `thirdPartyBeacons` the exact multiset of third-party tracker ids dispatched (their order is not asserted). An edit `at` `tracking` targets the creative's tracking object. From schemaVersion 6 (package 2.0.0) a live request may carry `device` (`carrier`, `category`: the app's manual device configuration, an empty object allowed) and a `custom` value may be an array of strings (publisher_segments); a runner that does not send them must refuse schemaVersion 6. From schemaVersion 7 (package 4.0.0) a live request may carry `interactiveExperience` (`supported`, `availableAttributeKeys`: the app's Lead Generation opt-in and the names, never the values, of the prefill values it holds), sent through the SDK's own opt-in; a runner that does not send it must refuse schemaVersion 7. From schemaVersion 8 (package 4.1.0) a live creative expectation may carry `interactiveExperience` (`type`, `prefillAttributeKeys`: the descriptor the served creative carries, decoded through the SDK's public API, or `false` for none); a runner that does not assert it must refuse schemaVersion 8. From schemaVersion 9 (package 4.3.0) a live scenario may carry `latencyPair` (mission ad-request-latency): `responses`, how many times the app makes the scenario's request, one after the other, through the SDK's public API; `fire`, the first-party beacons the app fires for each response through the SDK's own helpers (closed list: impression, click, custom); and `expect`: `everyBeaconCarriesPair` (every fired first-party beacon URL ends with `sdk_decision_latency_ms`, a decimal integer >= 0, and `sdk_decision_request_id`, a lowercase hyphenated UUID v4, appended after the served URL's own query, each exactly once, and removing those two keys gives back the served URL byte for byte, token `e` included), `samePairWithinResponse`, `distinctIdAcrossResponses` and `engineAcceptsEveryBeacon`. A scenario carrying it expects `outcome` served and has no third-party tracker. Every live scenario that records beacons (pinTracking, live slideTracking, latencyPair) compares beacon URLs with those two keys removed, never the exact URL. A runner that does not execute latencyPair must refuse schemaVersion 9. From schemaVersion 10 (package 4.6.0, mission preference-collector-ads) a live request's `interactiveExperience` may carry `supportedTypes`, the experience types the app declares it opens (closed list: `lead_generation`, `preference_collector`), sent through the SDK's own per-type declaration; absent means lead forms only, and an app that lists only `preference_collector` is never served a Lead Generation creative. A runner that does not send it must refuse schemaVersion 10.",
+  "description": "Shared cross-SDK E2E scenario manifest. ONE definition, executed by a thin interpreter in each SDK, so the three suites cannot drift. Declarative only: given a request, expect an outcome. Sponsored Pin tracking scenarios add `pinTracking`: the point-tracking calls an app makes on the served pins, as data, and the beacons that must reach the engine. Procedural scenarios (log capture, concurrency, retry, TTL waits) stay hand-written per SDK. Mirrored byte-identically into all three repos; a checksum test fails the build if the copies diverge. Every expected value here was verified against a live local decision-engine before being written. `fixtureScenarios` (schemaVersion 2) run offline: each decodes one golden decision-wire file (ui/platform/lib/ad-formats/golden-wire in adhub, shipped in this package under fixtures/golden-wire/) after optional `edits`, and asserts what the publisher's app reads from the decoded creative. `contentKeys` is the exact set of plain content keys (slides and matched points are asserted through their own fields); a key in `contentKeysAbsent` must decode as absent (null), never as an empty string or a placeholder; a null in `metadata` means absent. A runner that does not execute fixtureScenarios must refuse schemaVersion 2. A fixture scenario may add `slideTracking` (package 1.3.0, schemaVersion 3; a runner that does not execute it must refuse schemaVersion 3): `steps` the app takes on the decoded creative (`slideView`/`slideClick` with a 1-based slide index, `newResponse`, `fireClick` with a key or null for no key, `custom` with a key) and the beacons that must be dispatched: `beacons` is the exact ordered list of first-party beacons, each named by the tracker it must be (`slide`+`view`/`click`, or creative `click`/`custom`, with `response`), and `thirdPartyBeacons` the exact multiset of third-party tracker ids dispatched (their order is not asserted). An edit `at` `tracking` targets the creative's tracking object. From schemaVersion 6 (package 2.0.0) a live request may carry `device` (`carrier`, `category`: the app's manual device configuration, an empty object allowed) and a `custom` value may be an array of strings (publisher_segments); a runner that does not send them must refuse schemaVersion 6. From schemaVersion 7 (package 4.0.0) a live request may carry `interactiveExperience` (`supported`, `availableAttributeKeys`: the app's Lead Generation opt-in and the names, never the values, of the prefill values it holds), sent through the SDK's own opt-in; a runner that does not send it must refuse schemaVersion 7. From schemaVersion 8 (package 4.1.0) a live creative expectation may carry `interactiveExperience` (`type`, `prefillAttributeKeys`: the descriptor the served creative carries, decoded through the SDK's public API, or `false` for none); a runner that does not assert it must refuse schemaVersion 8. From schemaVersion 9 (package 4.3.0) a live scenario may carry `latencyPair` (mission ad-request-latency): `responses`, how many times the app makes the scenario's request, one after the other, through the SDK's public API; `fire`, the first-party beacons the app fires for each response through the SDK's own helpers (closed list: impression, click, custom); and `expect`: `everyBeaconCarriesPair` (every fired first-party beacon URL ends with `sdk_decision_latency_ms`, a decimal integer >= 0, and `sdk_decision_request_id`, a lowercase hyphenated UUID v4, appended after the served URL's own query, each exactly once, and removing those two keys gives back the served URL byte for byte, token `e` included), `samePairWithinResponse`, `distinctIdAcrossResponses` and `engineAcceptsEveryBeacon`. A scenario carrying it expects `outcome` served and has no third-party tracker. Every live scenario that records beacons (pinTracking, live slideTracking, latencyPair) compares beacon URLs with those two keys removed, never the exact URL. A runner that does not execute latencyPair must refuse schemaVersion 9. From schemaVersion 10 (package 4.6.0, mission preference-collector-ads) a live request's `interactiveExperience` may carry `supportedTypes`, the experience types the app declares it opens (closed list: `lead_generation`, `preference_collector`), sent through the SDK's own per-type declaration; absent means lead forms only, and an app that lists only `preference_collector` is never served a Lead Generation creative. A runner that does not send it must refuse schemaVersion 10. From package 4.9.0 (adhub#7592) a Carousel slide carries `slide_swipe` beside `slide_view` in its view trackers; it is fired only by the SDK's swipe call, which no runner drives yet (adhub#8472), so a timed advance (`slideView`) must never send it.",
   "scenarios": [
     {
       "id": "L1",
@@ -1434,6 +1434,7 @@
                 "destination_url"
               ],
               "viewKeys": [
+                "slide_swipe",
                 "slide_view"
               ],
               "clickKeys": [
@@ -1448,6 +1449,7 @@
                 "destination_url"
               ],
               "viewKeys": [
+                "slide_swipe",
                 "slide_view"
               ],
               "clickKeys": [
@@ -1497,6 +1499,7 @@
                 "destination_url"
               ],
               "viewKeys": [
+                "slide_swipe",
                 "slide_view"
               ],
               "clickKeys": [
@@ -1514,6 +1517,7 @@
                 "destination_url"
               ],
               "viewKeys": [
+                "slide_swipe",
                 "slide_view"
               ],
               "clickKeys": [
@@ -1531,6 +1535,7 @@
                 "destination_url"
               ],
               "viewKeys": [
+                "slide_swipe",
                 "slide_view"
               ],
               "clickKeys": [
@@ -1594,6 +1599,7 @@
                 "destination_url"
               ],
               "viewKeys": [
+                "slide_swipe",
                 "slide_view"
               ],
               "clickKeys": [
@@ -1611,6 +1617,7 @@
                 "destination_url"
               ],
               "viewKeys": [
+                "slide_swipe",
                 "slide_view"
               ],
               "clickKeys": [
@@ -1628,6 +1635,7 @@
                 "destination_url"
               ],
               "viewKeys": [
+                "slide_swipe",
                 "slide_view"
               ],
               "clickKeys": [
@@ -1697,6 +1705,7 @@
                 "destination_url"
               ],
               "viewKeys": [
+                "slide_swipe",
                 "slide_view"
               ],
               "clickKeys": [
@@ -1714,6 +1723,7 @@
                 "destination_url"
               ],
               "viewKeys": [
+                "slide_swipe",
                 "slide_view"
               ],
               "clickKeys": [
@@ -1731,6 +1741,7 @@
                 "destination_url"
               ],
               "viewKeys": [
+                "slide_swipe",
                 "slide_view"
               ],
               "clickKeys": [
@@ -1810,6 +1821,7 @@
                 "destination_url"
               ],
               "viewKeys": [
+                "slide_swipe",
                 "slide_view"
               ],
               "clickKeys": [
@@ -1827,6 +1839,7 @@
                 "destination_url"
               ],
               "viewKeys": [
+                "slide_swipe",
                 "slide_view"
               ],
               "clickKeys": [
@@ -1844,6 +1857,7 @@
                 "destination_url"
               ],
               "viewKeys": [
+                "slide_swipe",
                 "slide_view"
               ],
               "clickKeys": [
@@ -1912,6 +1926,7 @@
                 "destination_url"
               ],
               "viewKeys": [
+                "slide_swipe",
                 "slide_view"
               ],
               "clickKeys": [
@@ -1929,6 +1944,7 @@
                 "destination_url"
               ],
               "viewKeys": [
+                "slide_swipe",
                 "slide_view"
               ],
               "clickKeys": [
@@ -1946,6 +1962,7 @@
                 "destination_url"
               ],
               "viewKeys": [
+                "slide_swipe",
                 "slide_view"
               ],
               "clickKeys": [
@@ -2003,6 +2020,7 @@
                 "destination_url"
               ],
               "viewKeys": [
+                "slide_swipe",
                 "slide_view"
               ],
               "clickKeys": [
@@ -2017,6 +2035,7 @@
                 "destination_url"
               ],
               "viewKeys": [
+                "slide_swipe",
                 "slide_view"
               ],
               "clickKeys": [
@@ -2063,6 +2082,7 @@
                 "destination_url"
               ],
               "viewKeys": [
+                "slide_swipe",
                 "slide_view"
               ],
               "clickKeys": [
@@ -2077,6 +2097,7 @@
                 "destination_url"
               ],
               "viewKeys": [
+                "slide_swipe",
                 "slide_view"
               ],
               "clickKeys": [
@@ -2148,6 +2169,123 @@
             "templateSource": "based_on_standard",
             "assetContext": null
           }
+        }
+      }
+    },
+    {
+      "id": "ST24",
+      "title": "a timed advance to a slide sends only its pending view, never a swipe",
+      "comment": "Owner ruling 2026-11-26 (#7592): an automatic, timed change of slide records nothing new. The app reports the slide shown (slideView), as it always has, and no slide_swipe is sent.",
+      "request": {
+        "placements": [
+          {
+            "key": "sdk_st_carousel_full"
+          }
+        ]
+      },
+      "expect": {
+        "outcome": "served",
+        "decisions": 1,
+        "creative": {
+          "journey": false,
+          "templateKey": "carousel",
+          "contentKeys": [
+            "brand_logo",
+            "disclaimer"
+          ],
+          "clickKeys": [],
+          "metadata": {
+            "effectiveStandardFormatKey": "carousel",
+            "effectiveStandardFormatVersion": 1,
+            "templateSource": "admoai_standard",
+            "assetContext": null
+          },
+          "slides": [
+            {
+              "slideId": "slide_01KJ4733ST0000000000SD1101",
+              "position": 1,
+              "contentKeys": [
+                "image",
+                "headline",
+                "supporting_text",
+                "cta_text",
+                "destination_url"
+              ],
+              "viewKeys": [
+                "slide_swipe",
+                "slide_view"
+              ],
+              "clickKeys": [
+                "default"
+              ]
+            },
+            {
+              "slideId": "slide_01KJ4733ST0000000000SD1102",
+              "position": 2,
+              "contentKeys": [
+                "image",
+                "headline",
+                "supporting_text",
+                "cta_text",
+                "destination_url"
+              ],
+              "viewKeys": [
+                "slide_swipe",
+                "slide_view"
+              ],
+              "clickKeys": [
+                "default"
+              ]
+            },
+            {
+              "slideId": "slide_01KJ4733ST0000000000SD1103",
+              "position": 3,
+              "contentKeys": [
+                "image",
+                "headline",
+                "supporting_text",
+                "cta_text",
+                "destination_url"
+              ],
+              "viewKeys": [
+                "slide_swipe",
+                "slide_view"
+              ],
+              "clickKeys": [
+                "default"
+              ]
+            }
+          ]
+        }
+      },
+      "slideTracking": {
+        "steps": [
+          {
+            "slideView": 1
+          },
+          {
+            "slideView": 2
+          },
+          {
+            "slideView": 3
+          }
+        ],
+        "expect": {
+          "beacons": [
+            {
+              "slide": 1,
+              "view": "slide_view"
+            },
+            {
+              "slide": 2,
+              "view": "slide_view"
+            },
+            {
+              "slide": 3,
+              "view": "slide_view"
+            }
+          ],
+          "engineAcceptsEveryBeacon": true
         }
       }
     },
@@ -3208,6 +3346,25 @@
         "outcome": "noAd",
         "decisions": 1
       }
+    },
+    {
+      "id": "BAL2",
+      "title": "a Journey is not started once its advertiser has spent its whole deposit",
+      "comment": "A Journey deal stops admitting NEW trips when its advertiser has nothing left (#6819), by the same balance BAL1 reads. The placement's only Journey is a priced deal of the advertiser that deposited 10.00 and whose Journey spend is 10.00, and it holds no standard Ad, so the app is served nothing. A trip already in progress finishes (as with the frequency cap); that needs a first request that starts a trip while a balance remains, which a request plus an expected outcome cannot express, so the hand-written Journey suites cover it. 2025-11-01 only: 2025-01-01 serves no Journey.",
+      "request": {
+        "apiVersion": "2025-11-01",
+        "placements": [
+          {
+            "key": "sdk_balance_journey_spent_journey"
+          }
+        ],
+        "session": "auto",
+        "journeyOpt": "in"
+      },
+      "expect": {
+        "outcome": "noAd",
+        "decisions": 1
+      }
     }
   ],
   "fixtureScenarios": [
@@ -3329,6 +3486,7 @@
               "destination_url"
             ],
             "viewKeys": [
+              "slide_swipe",
               "slide_view"
             ],
             "clickKeys": [
@@ -3346,6 +3504,7 @@
               "destination_url"
             ],
             "viewKeys": [
+              "slide_swipe",
               "slide_view"
             ],
             "clickKeys": [
@@ -3363,6 +3522,7 @@
               "destination_url"
             ],
             "viewKeys": [
+              "slide_swipe",
               "slide_view"
             ],
             "clickKeys": [
@@ -3402,6 +3562,7 @@
               "destination_url"
             ],
             "viewKeys": [
+              "slide_swipe",
               "slide_view"
             ],
             "clickKeys": [
@@ -3416,6 +3577,7 @@
               "destination_url"
             ],
             "viewKeys": [
+              "slide_swipe",
               "slide_view"
             ],
             "clickKeys": [
@@ -3453,6 +3615,7 @@
               "destination_url"
             ],
             "viewKeys": [
+              "slide_swipe",
               "slide_view"
             ],
             "clickKeys": [
@@ -3467,6 +3630,7 @@
               "destination_url"
             ],
             "viewKeys": [
+              "slide_swipe",
               "slide_view"
             ],
             "clickKeys": [
@@ -3846,6 +4010,7 @@
               "destination_url"
             ],
             "viewKeys": [
+              "slide_swipe",
               "slide_view"
             ],
             "clickKeys": [
@@ -3863,6 +4028,7 @@
               "destination_url"
             ],
             "viewKeys": [
+              "slide_swipe",
               "slide_view"
             ],
             "clickKeys": [
@@ -3880,6 +4046,7 @@
               "destination_url"
             ],
             "viewKeys": [
+              "slide_swipe",
               "slide_view"
             ],
             "clickKeys": [
@@ -4513,6 +4680,80 @@
         ],
         "expect": {
           "beacons": [],
+          "thirdPartyBeacons": []
+        }
+      }
+    },
+    {
+      "id": "F28",
+      "title": "a timed advance to a slide sends only its pending view, never a swipe; no third-party tracker fires on a swipe",
+      "comment": "Owner ruling 2026-11-26 (#7592): an automatic, timed change of slide records nothing new. The app reports the slide shown (slideView), as it always has, and no slide_swipe is sent. The creative carries third-party trackers on every click and on the impression: none fires on a view or a swipe.",
+      "fixture": {
+        "golden": "carousel.full",
+        "edits": [
+          {
+            "at": "tracking",
+            "add": "thirdPartyTrackers",
+            "value": [
+              {
+                "trackerId": "tpt_fixture_click_any",
+                "eventType": "click",
+                "matchType": "any",
+                "url": "https://adserver.example/click?c=any"
+              },
+              {
+                "trackerId": "tpt_fixture_click_default",
+                "eventType": "click",
+                "matchType": "specific",
+                "eventKey": "default",
+                "url": "https://adserver.example/click?c=default"
+              },
+              {
+                "trackerId": "tpt_fixture_click_other",
+                "eventType": "click",
+                "matchType": "specific",
+                "eventKey": "save_offer",
+                "url": "https://adserver.example/click?c=other"
+              },
+              {
+                "trackerId": "tpt_fixture_impression",
+                "eventType": "impression",
+                "url": "https://adserver.example/imp"
+              }
+            ]
+          }
+        ]
+      },
+      "expect": {
+        "decodes": true
+      },
+      "slideTracking": {
+        "steps": [
+          {
+            "slideView": 1
+          },
+          {
+            "slideView": 2
+          },
+          {
+            "slideView": 3
+          }
+        ],
+        "expect": {
+          "beacons": [
+            {
+              "slide": 1,
+              "view": "slide_view"
+            },
+            {
+              "slide": 2,
+              "view": "slide_view"
+            },
+            {
+              "slide": 3,
+              "view": "slide_view"
+            }
+          ],
           "thirdPartyBeacons": []
         }
       }
