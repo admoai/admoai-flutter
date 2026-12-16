@@ -730,25 +730,30 @@ class AdMoai {
     );
   }
 
-  /// Lead Generation ads are version-routed like Journey: without
-  /// [SDKConfig.apiVersion] the engine ignores the opt-in. Warn during
-  /// integration.
+  /// Lead Generation ads and surveys are served on API version 2025-11-01
+  /// only: with no [SDKConfig.apiVersion], or an older one, the engine ignores
+  /// the declaration. Warn during integration, in the iOS and Android SDKs'
+  /// words.
   void _warnIfInteractiveExperienceWithoutApiVersion() {
-    if (config.apiVersion != null) return;
+    final version = config.apiVersion;
+    if (version != null && version.compareTo(_formsApiVersion) >= 0) return;
     if (_leadFormValueProvider != null) {
       config.logger.warning(
-        'Interactive experiences enabled but apiVersion is null; Lead '
-        'Generation ads are served only on 2025-11-01 or later.',
+        'Lead Generation ads are served on apiVersion "2025-11-01" only; '
+        'this request declares support but will not be served one.',
       );
     }
     if (_preferenceCollectorEnabled && !_surveyApiVersionWarned) {
       _surveyApiVersionWarned = true;
       config.logger.warning(
-        'Preference Collector enabled but apiVersion is null; surveys are '
-        'served only on 2025-11-01.',
+        'Preference Collector surveys are served on apiVersion "2025-11-01" '
+        'only; this request declares surveys but will not be served one.',
       );
     }
   }
+
+  /// The first API version that serves Lead Generation ads and surveys.
+  static const String _formsApiVersion = '2025-11-01';
 
   // Tracking
 
