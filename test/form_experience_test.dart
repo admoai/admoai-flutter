@@ -213,8 +213,7 @@ void main() {
     await t.sdk.requestAds(request(t.sdk));
     final warnings = t.logs
         .where((r) =>
-            r.level == Level.WARNING &&
-            r.message.contains('surveys are served only on 2025-11-01'))
+            r.level == Level.WARNING && r.message.contains(_surveyWarning))
         .length;
     expect(warnings, 1);
   });
@@ -227,12 +226,44 @@ void main() {
     await t.sdk.requestAds(request(t.sdk));
     final warnings =
         t.logs.where((r) => r.level == Level.WARNING).map((r) => r.message);
+    expect(warnings.where((m) => m.contains(_leadWarning)), hasLength(1));
+    expect(warnings.where((m) => m.contains(_surveyWarning)), hasLength(1));
+  });
+
+  scenario(
+      'An app that declared surveys on an older API version is told surveys need 2025-11-01',
+      () async {
+    final t = build(surveys: true, apiVersion: '2025-01-01');
+    await t.sdk.requestAds(request(t.sdk));
+    await t.sdk.requestAds(request(t.sdk));
+    final warnings = t.logs
+        .where((r) =>
+            r.level == Level.WARNING && r.message.contains(_surveyWarning))
+        .length;
+    expect(warnings, 1);
+  });
+
+  scenario(
+      'An app that hosts lead forms on an older API version is told lead forms need 2025-11-01',
+      () async {
+    final t = build(provider: _Provider(const {}), apiVersion: '2025-01-01');
+    await t.sdk.requestAds(request(t.sdk));
     expect(
-        warnings.where((m) => m.contains('Lead Generation ads')), hasLength(1));
-    expect(
-        warnings
-            .where((m) => m.contains('surveys are served only on 2025-11-01')),
+        t.logs.where((r) =>
+            r.level == Level.WARNING && r.message.contains(_leadWarning)),
         hasLength(1));
+  });
+
+  scenario('An app on API version 2025-11-01 gets no API version warning',
+      () async {
+    final t = build(provider: _Provider(const {}), surveys: true);
+    await t.sdk.requestAds(request(t.sdk));
+    expect(
+        t.logs.where((r) =>
+            r.level == Level.WARNING &&
+            (r.message.contains(_leadWarning) ||
+                r.message.contains(_surveyWarning))),
+        isEmpty);
   });
 
   scenario(
@@ -313,3 +344,11 @@ class _Provider implements LeadFormValueProvider {
           Set<StandardAttributeKey> keys) async =>
       const {};
 }
+
+/// The wording the Android SDK logs, word for word (Admoai.kt).
+const _leadWarning =
+    'Lead Generation ads are served on apiVersion "2025-11-01" '
+    'only; this request declares support but will not be served one.';
+const _surveyWarning =
+    'Preference Collector surveys are served on apiVersion "2025-11-01" only; '
+    'this request declares surveys but will not be served one.';
