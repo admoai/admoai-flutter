@@ -1,3 +1,11 @@
+## Unreleased
+
+### Documentation
+
+- **Journey surveys.** The README's "Preference Collector surveys" gains "Journey surveys": how a survey screen of a Journey is recognised (`formExperience` and `isJourneyAd()`), why surveys must be declared, when the Journey moves past the survey, and what completes it, with a compiled example. The same section is in the iOS and Android READMEs. "Journey Lead Forms" names both descriptors and links to it.
+- The survey section starts the SDK on API version 2025-11-01 in code, has a standalone survey card example, says the `LeadForm*` types drive surveys too, and corrects two recovery rules: `renderer_gone` before the survey opened is retryable, and a new controller for the same creative reopens a half-answered survey at its saved step.
+- `disableInteractiveExperiences()` is documented as closing Lead Generation forms only, and the Journey examples read the completion key from `tracking.completions` instead of hard-coding it.
+
 ## 0.11.0 - 2026-12-11
 
 ### Added

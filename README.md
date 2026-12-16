@@ -270,7 +270,7 @@ sdk.fireImpression(creative.tracking);                        // optional: key: 
 sdk.fireClick(creative.tracking);                             // optional: key: "default"
 sdk.fireVideoEvent(creative.tracking, "start");
 sdk.fireCustomEvent(creative.tracking, "companionOpened");
-sdk.fireCompletion(creative.tracking, key: "journey_complete"); // Journey custom_event deals
+sdk.fireCompletion(creative.tracking, key: creative.tracking.completions!.first.key); // Journey custom_event deals; never hard-code the key
 sdk.fireTracking(url);                                         // fire a URL you already hold
 
 // Carousel slides (see Carousel): the first slide shown, every move, every tap that opens
@@ -715,7 +715,8 @@ if (creative != null) {
   sdk.fireImpression(creative.tracking);
   // custom_event deals hand you a beacon; final_stage deals do not.
   if (creative.hasCompletionUrl) {
-    sdk.fireCompletion(creative.tracking, key: 'journey_complete');
+    sdk.fireCompletion(creative.tracking,
+        key: creative.tracking.completions!.first.key);
   }
 }
 
@@ -1867,7 +1868,7 @@ every decision request carries `interactiveExperience`:
 
 Notes:
 - `sdk.interactiveExperiencesEnabled` reads it back.
-- `sdk.disableInteractiveExperiences()` withdraws it and closes every form.
+- `sdk.disableInteractiveExperiences()` withdraws it and closes every Lead Generation form. Surveys stay open (see [Preference Collector surveys](#preference-collector-surveys)).
 - A new provider replaces the old one and closes the forms opened with it.
 - Updating the SDK alone never declares support.
 
@@ -2016,7 +2017,7 @@ told and does nothing.
 | A back swipe or back gesture that pops your route (iOS edge swipe, Android predictive back) before the form is visible | Nothing: your route's `push(...)` future completes | `dispose()`. While the form is visible, `LeadFormView` keeps the route (the iOS edge swipe is off and Android's Back goes to the form), so the form's own close is the way out |
 | Your loading UI's Close, before the form is visible (full screen and inline) | n/a | `setVisible(false)`, remove the view, `dispose()` |
 | Your own close control (inline cards draw their own) | n/a | `setVisible(false)`, remove the view, `dispose()`. Not while `LeadFormSubmitting` |
-| The SDK closes it: `setUserConfig` with another user id, `disableInteractiveExperiences()`, a new provider, `disposeAllLeadForms()`, `sdk.dispose()` | `state` becomes `LeadFormDisposed` | Remove the view and the ad |
+| The SDK closes it: `setUserConfig` with another user id, `disableInteractiveExperiences()` (Lead Generation forms only), `disablePreferenceCollector()` (surveys only), a new provider, `disposeAllLeadForms()`, `sdk.dispose()` | `state` becomes `LeadFormDisposed` | Remove the view and the ad |
 | A final failure or the deadline | `state` becomes `LeadFormFailed(retryable: false)` or `LeadFormExpired` | Remove the view and the ad |
 
 After any close, **hide the creative or request a new ad**. Never open the same creative again: its
@@ -2086,13 +2087,15 @@ in the iOS and Android SDKs.
 
 ### Journey Lead Forms
 
-A Journey screen can be a Lead Generation form. Its creative carries a `LeadGenerationExperience`
-exactly like a single ad, and you open it with the same controller flow, steps 1 to 8.
+A Journey screen can be a Lead Generation form. Such a screen is served as a creative with the
+same descriptors as any Lead Generation creative (`interactiveExperience` and `formExperience`) and
+is handled exactly like one, with the same controller flow, steps 1 to 8.
 
 Journey rules (see [Journey Ads](#journey-ads)):
 - **Same session, every request.** Declare support on every request of the session, with the same `sessionId`.
 - **No support, no form screen.** A request that does not declare support never gets a Lead Generation screen. The Journey resumes at that screen once support is declared again.
 - **The screen's own tracking.** Fire its impression and click like any other Journey screen; the form's own events are the SDK's (see the tracking table).
+- A Journey can also have survey screens: see [Journey surveys](#journey-surveys).
 
 ### Platform notes
 
@@ -2196,6 +2199,18 @@ What the request carries, `interactiveExperience.supportedTypes`:
 ```dart
 import 'package:admoai/admoai.dart';
 
+/// Start the SDK on the API version that serves surveys, then declare them.
+Future<AdMoai> startWithSurveys() async {
+  final sdk = await AdMoai.initialize(
+    config: SDKConfig(
+      baseUrl: 'https://your-engine.example',
+      apiVersion: '2025-11-01',
+    ),
+  );
+  sdk.enablePreferenceCollector();
+  return sdk;
+}
+
 /// Surveys only: no value provider, no Lead Generation opt-in.
 bool declareSurveys(AdMoai sdk) {
   sdk.enablePreferenceCollector();
@@ -2240,6 +2255,7 @@ to 8). The differences are these:
 - **No values.** Step 5 does not apply: the SDK asks your app for nothing and sends no prefill.
 - **Completion.** `LeadFormSubmitted.responseId` is the survey's receipt (`response_…`). It reads the same value as `leadId`; prefer `responseId` for surveys.
 - **The Website button** is offered only when the advertiser turned it on in the survey's confirmation. It counts as in Lead Generation step 8.
+- **The names.** The `LeadForm*` types (`LeadFormController`, `LeadFormView`, `LeadFormHost`, `LeadFormState` and its states) drive every form type, surveys included. Keep the creative to know which type a controller drives: `creative.formExperience?.type`.
 
 ```dart
 import 'package:admoai/admoai.dart';
@@ -2256,6 +2272,130 @@ String? surveyReceipt(LeadFormController controller) =>
       _ => null,
     };
 ```
+
+A survey on its own, without the Quick start: an inline card that opens on tap and tells your app
+how it ended. It leaves out the Quick start's route and app-lifecycle visibility (`LeadFormFrame`):
+add that before you ship.
+
+```dart
+import 'dart:async';
+
+import 'package:admoai/admoai.dart';
+import 'package:flutter/material.dart';
+
+/// A survey creative as an inline card. [onDone] hears `completed`, `closed`,
+/// `expired`, `failed <code>` or `link <purpose>`.
+class SurveyCard extends StatefulWidget {
+  const SurveyCard({
+    super.key,
+    required this.sdk,
+    required this.creative,
+    required this.onDone,
+  });
+
+  final AdMoai sdk;
+  final Creative creative;
+  final void Function(String outcome) onDone;
+
+  @override
+  State<SurveyCard> createState() => _SurveyCardState();
+}
+
+class _SurveyCardState extends State<SurveyCard> implements LeadFormHost {
+  LeadFormController? _controller;
+  bool _open = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = widget.sdk.createFormController(widget.creative,
+        presentation: LeadFormPresentation.inline, host: this);
+    final controller = _controller;
+    if (controller == null) return; // not declared, or no usable form: show nothing
+    controller.state.addListener(_onState);
+    unawaited(controller.prepare());
+    widget.sdk.fireImpression(widget.creative.tracking);
+  }
+
+  void _onState() => switch (_controller?.state.value) {
+        LeadFormSubmitted() => _end('completed'),
+        LeadFormExpired() => _end('expired'),
+        LeadFormFailed(:final errorCode, retryable: false) =>
+          _end('failed $errorCode'),
+        _ => null, // a retryable failure shows Try again below
+      };
+
+  void _tap() {
+    final controller = _controller;
+    if (controller == null || _open) return;
+    unawaited(controller.open());
+    final state = controller.state.value;
+    if (state is LeadFormExpired ||
+        state is LeadFormDisposed ||
+        (state is LeadFormFailed && !state.retryable)) {
+      return;
+    }
+    widget.sdk.fireClick(widget.creative.tracking); // once, on the tap that opens
+    setState(() => _open = true);
+  }
+
+  @override
+  void onRequestClose(LeadFormController controller) => _end(
+      controller.state.value is LeadFormSubmitted ? 'completed' : 'closed');
+
+  @override
+  void onOpenExternalLink(
+          LeadFormController controller, LeadFormLinkPurpose purpose, Uri url) =>
+      widget.onDone('link ${purpose.wireName}'); // open url outside the form
+
+  void _end(String outcome) {
+    final controller = _controller;
+    if (controller == null) return;
+    _controller = null;
+    controller.state.removeListener(_onState);
+    scheduleMicrotask(() {
+      controller.setVisible(false);
+      unawaited(controller.dispose());
+    });
+    widget.onDone(outcome);
+  }
+
+  @override
+  void dispose() {
+    _end('closed');
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = _controller;
+    if (controller == null) return const SizedBox.shrink();
+    if (!_open) {
+      return ListTile(title: const Text('Take the survey'), onTap: _tap);
+    }
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => controller.setVisible(true));
+    return SizedBox(
+      height: 480,
+      child: Stack(children: [
+        LeadFormView(controller: controller),
+        ValueListenableBuilder<LeadFormState>(
+          valueListenable: controller.state,
+          builder: (_, state, __) => state is LeadFormFailed && state.retryable
+              ? TextButton(
+                  onPressed: () => unawaited(controller.retry()),
+                  child: const Text('Try again'))
+              : const SizedBox.shrink(),
+        ),
+      ]),
+    );
+  }
+}
+```
+
+A survey that completes with no confirmation closes by itself right after it is submitted: read
+`LeadFormSubmitted` from `controller.state` as it happens, as above. Once the controller is disposed,
+its state is `LeadFormDisposed` whether the survey was completed or closed partway.
 
 ### What the SDK reports
 
@@ -2276,8 +2416,77 @@ never adds the step to it. Never fire a survey's events yourself.
 - **Offline, or the page answered HTTP 408, 429 or 5xx** before the survey opened: `LeadFormFailed('temporary_failure', retryable: true)`; `retry()` loads it again for the same survey.
 - **The page answered any other HTTP 4xx** (such as 404) before the survey opened: `LeadFormFailed('form_not_available', retryable: false)`. Dispose the controller and stop showing the creative; retrying cannot help.
 - **A submission whose answer was lost**: the survey page asks the form service and shows the result; your app only sees `LeadFormSubmitted` when the response was accepted.
-- **The web content stopped** after the survey opened: `LeadFormFailed('renderer_gone', retryable: false)`. Close it and remove the ad.
-- **Answers are saved step by step** by the survey page, never by your app. A survey the viewer closes halfway does not reopen from the same creative: request a new ad.
+- **The web content stopped** before the survey opened: `LeadFormFailed('renderer_gone', retryable: true)`; `retry()` loads it again. After it opened: `LeadFormFailed('renderer_gone', retryable: false)`. Close it and remove the ad.
+- **Answers are saved step by step** by the survey page, never by your app. After the viewer closes a survey halfway, request a new ad for that slot. A new controller for the same creative reopens the survey at the step saved. Your app is not told whether the viewer answered any step: a close looks the same either way, and a partial response is the advertiser's, in their reporting.
+
+### Journey surveys
+
+A Journey Takeover can have survey screens. Such a screen is a creative that carries both the survey
+descriptor (`formExperience`, type Preference Collector) and Journey metadata (`isJourneyAd()` is
+true). Open it exactly like a survey on a standard Ad, with the same controller, steps, states and
+tracking. Keep your Journey integration as it is ([Journey Ads](#journey-ads)): the same `sessionId`,
+the same `journeyOpt`, the same Journey beacons.
+
+- **Recognise it by `formExperience`, never by `interactiveExperience`.** In this SDK a survey reads as
+  unsupported in `interactiveExperience`, so code that routes on that field hides the screen and the
+  viewer never sees that stage. A survey screen is never served without its descriptor. Do not rely
+  on the template key, the content keys or a click destination (it has none) to recognise it.
+- **Declare surveys, on API version 2025-11-01.**
+  - Without `enablePreferenceCollector()`, a Journey that has any survey screen is never started for
+    this app. The whole Journey is kept out, its other screens included, and the request is served
+    ordinary ads, or no ad.
+  - The response gives no warning or error about it.
+  - The older API version, 2025-01-01, serves no Journey at all.
+- **The viewer is past the survey stage as soon as its screen is served.**
+  - Stages advance when the engine serves a screen, never on a tracking event. Whether the viewer
+    opens the survey, answers it, answers part of it, closes it, or lets it expire, the next Journey
+    request of the same session is offered the next stage.
+  - Request the next screen as you always do.
+- **Survey events never complete a Journey.**
+  - A survey screen carries no completion beacon for a survey event, so there is nothing to fire.
+  - A Journey that completes on its final stage completes when that stage's screen is served, also
+    when it is the survey: `isJourneyCompletion` is then true.
+  - It means the final screen was served, not that the survey was answered.
+  - Fire a `custom_event` completion only from `tracking.completions`, as for any Journey.
+- **A request that cannot show the survey at its stage** (surveys not declared, or a playground
+  request) gets ordinary ads, and the Journey keeps its place: nothing is closed, skipped or counted.
+  The next request that can show surveys gets the survey screen.
+- **A survey that can no longer serve ends the Journey.**
+  - When the advertiser's survey stops being ready, is removed, or its Journey stops being eligible,
+    the engine closes that Journey and serves ordinary ads. It never skips the survey stage.
+  - Your app sees an ordinary creative, or no ad, on the next request.
+- **After a Journey completes**, the next Journey request of the same session can start it again,
+  with a new `journeyInstanceId`. A survey screen then carries a new form instance of the same
+  survey. Only the deal's frequency cap, which applies when the request carries a user id, limits
+  that.
+- **Every serve is a new form instance.** Two serves of the same screen have different
+  `formInstanceId`s. Never reuse a controller across serves: create one per creative.
+- Never fire a survey's events yourself; fire the Journey's impression and click as for any screen.
+
+```dart
+import 'package:admoai/admoai.dart';
+
+/// A Journey screen that is a survey: open it like any survey, with a new
+/// controller per serve.
+bool isJourneySurvey(Creative creative) =>
+    creative.isJourneyAd() &&
+    creative.formExperience?.type == FormExperienceType.preferenceCollector;
+
+/// The next screen of the viewer's Journey on [placement]. Call it with the
+/// same session every time (`sdk.setSessionId` once per session); the stage
+/// after a survey comes on the next request, whatever the viewer did with it.
+Future<Creative?> nextJourneyScreen(AdMoai sdk, String placement) async {
+  final request = sdk
+      .createRequestBuilder()
+      .addPlacement(key: placement)
+      .setJourneyOpt(JourneyOpt.optIn)
+      .build();
+  final response = await sdk.requestAds(request);
+  final decision = response.body.data?.firstOrNull;
+  if (decision == null || decision.isNoAd) return null;
+  return decision.creatives?.firstOrNull;
+}
+```
 
 ### For AI coding agents
 
@@ -2285,11 +2494,13 @@ Do:
 - Declare with `enablePreferenceCollector()` and send `apiVersion: '2025-11-01'`.
 - Read `creative.formExperience`, open it with `createFormController`, and follow Lead Generation steps 3, 4, 6, 7 and 8.
 - Read the receipt from `LeadFormSubmitted.responseId`.
+- In a Journey, recognise a survey screen by `formExperience` and `isJourneyAd()`, and request the next stage with the same session whatever the viewer did with the survey.
 
 Do not:
 - Add a `LeadFormValueProvider` for surveys, or expect `lookUpValues` to be called.
 - Show a creative whose `formExperience` is `null` while it carries an `interactiveExperience`, or one `createFormController` refused.
 - Fire step, form or completion events yourself, or add anything to a link.
+- Wait for a survey's outcome to advance a Journey, or treat `isJourneyCompletion` as "the survey was answered".
 
 ## Admoai standard formats
 
