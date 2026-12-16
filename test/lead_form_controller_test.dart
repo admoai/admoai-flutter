@@ -2119,6 +2119,29 @@ void main() {
     expect(r.surface.created, isEmpty);
   });
 
+  scenario(
+      'a survey closed for another user while its activation recovers is not remembered as opened',
+      () async {
+    final registry = LeadFormRegistry();
+    final r =
+        FakeRig(surveyForm(), surveyFixtures, beforeExpiry, registry: registry);
+    await r.controller.prepare();
+    r.say('bridge_ready');
+    r.say('prepared');
+    await r.controller.open();
+    expect(r.sent, contains('activate'));
+    // The page fails the activation retryably, then recovers by itself.
+    r.say('prepare_failed',
+        {'errorCode': 'temporary_failure', 'retryable': true});
+    expect(r.state, isA<LeadFormFailed>());
+    // The app reacts to the recovery by closing every form for another user.
+    r.controller.state.addListener(() {
+      if (r.state is LeadFormActivating) registry.disposeAll();
+    });
+    r.say('activated');
+    expect(registry.wasSurveyOpened(r.controller.formInstanceId), isFalse);
+  });
+
   scenario('an app that withdraws surveys forgets which were opened', () async {
     final registry = LeadFormRegistry();
     await openedThenClosed(registry);

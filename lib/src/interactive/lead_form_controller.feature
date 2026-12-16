@@ -444,6 +444,11 @@ Feature: An app prepares and opens a Lead Generation form through one controller
     When the app closes every form for another user and makes a new controller for the same creative after its serve deadline
     Then the survey is expired, so the next person never sees saved answers
 
+  Scenario: a survey closed for another user while its activation recovers is not remembered as opened
+    Given a survey whose page recovers from a failed activation
+    When the app closes every form for another user as the survey moves back to activating
+    Then the survey is not remembered as opened, so its serve deadline still applies to a new controller
+
   Scenario: an app that withdraws surveys forgets which were opened
     Given a survey the viewer opened and closed
     When the app withdraws its survey declaration, declares it again, and makes a new controller for the same creative after its serve deadline
