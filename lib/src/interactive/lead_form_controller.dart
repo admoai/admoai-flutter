@@ -455,6 +455,9 @@ class LeadFormController {
   /// firing, since the device clock may have moved meanwhile.
   void _armExpiry() {
     _expiryTimer?.cancel();
+    _expiryTimer = null;
+    // A reopened survey has no serve deadline here: nothing to wait for.
+    if (_reopensSurvey) return;
     final left = _untilExpiry();
     // Held weakly, like the foreground listener: a pending timer never keeps
     // a survey the app dropped from being collected.
@@ -466,7 +469,7 @@ class LeadFormController {
 
   void _onExpiryTimer() {
     _expiryTimer = null;
-    if (!_expiryApplies) return;
+    if (!_expiryApplies || _reopensSurvey) return;
     if (_state.value is! LeadFormActivating && _expired()) {
       _expire();
     } else {

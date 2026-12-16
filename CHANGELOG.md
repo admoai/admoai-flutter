@@ -2,7 +2,7 @@
 
 ### Fixed
 
-- **A survey the viewer opened can be reopened after 15 minutes.** A new controller for a survey this SDK instance already opened is no longer ended as expired once the serve deadline (`expiresAt`, 15 minutes after the response) has passed. It loads, and the survey restores its saved answers while its session lasts, 60 minutes from the first open; the survey page says when the session has ended. A survey never opened still expires at its serve deadline, a Lead Generation form never reopens, and a change of signed-in user forgets which surveys were opened.
+- **A survey the viewer opened can be reopened after 15 minutes.** A new controller for a survey this SDK instance already opened is no longer ended as expired once the serve deadline (`expiresAt`, 15 minutes after the response) has passed. It loads, and the survey restores its saved answers while its session lasts, 60 minutes from the first open; the survey page says when the session has ended. A survey never opened still expires at its serve deadline, a Lead Generation form never reopens, and a change of signed-in user, or withdrawing surveys, forgets which surveys were opened. The SDK keeps no timer of its own for a reopened survey.
 
 ## 0.11.0 - 2026-12-11
 

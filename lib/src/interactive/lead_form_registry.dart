@@ -28,6 +28,9 @@ class LeadFormRegistry {
   bool wasSurveyOpened(String formInstanceId) =>
       _openedSurveys.contains(formInstanceId);
 
+  /// Forgets every survey opened here (the app withdrew surveys).
+  void forgetOpenedSurveys() => _openedSurveys.clear();
+
   /// Adds [controller], forgetting those that are gone or disposed.
   void register(LeadFormController controller) {
     _controllers.removeWhere((r) {

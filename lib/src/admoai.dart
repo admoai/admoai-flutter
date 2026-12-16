@@ -536,6 +536,8 @@ class AdMoai {
   void disablePreferenceCollector() {
     _preferenceCollectorEnabled = false;
     _disposeForms(FormExperienceType.preferenceCollector);
+    // A survey kept from before is never reopened past its serve deadline.
+    _leadForms.forgetOpenedSurveys();
   }
 
   /// Whether the app declared surveys with [enablePreferenceCollector], has not
