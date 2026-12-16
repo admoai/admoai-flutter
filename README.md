@@ -2199,7 +2199,9 @@ What the request carries, `interactiveExperience.supportedTypes`:
 ```dart
 import 'package:admoai/admoai.dart';
 
-/// Start the SDK on the API version that serves surveys, then declare them.
+/// Your app's one `AdMoai.initialize` call, on the API version that serves
+/// surveys, then the declaration. Never initialize a second time for surveys:
+/// add the two survey lines to the call you already have.
 Future<AdMoai> startWithSurveys() async {
   final sdk = await AdMoai.initialize(
     config: SDKConfig(
@@ -2284,7 +2286,9 @@ import 'package:admoai/admoai.dart';
 import 'package:flutter/material.dart';
 
 /// A survey creative as an inline card. [onDone] hears `completed`, `closed`,
-/// `expired`, `failed <code>` or `link <purpose>`.
+/// `expired`, `failed <code>` or `link <purpose>`. After a retryable failure
+/// the card shows Try again; your app can also call [SurveyCardState.retry]
+/// through a `GlobalKey<SurveyCardState>`.
 class SurveyCard extends StatefulWidget {
   const SurveyCard({
     super.key,
@@ -2298,10 +2302,10 @@ class SurveyCard extends StatefulWidget {
   final void Function(String outcome) onDone;
 
   @override
-  State<SurveyCard> createState() => _SurveyCardState();
+  State<SurveyCard> createState() => SurveyCardState();
 }
 
-class _SurveyCardState extends State<SurveyCard> implements LeadFormHost {
+class SurveyCardState extends State<SurveyCard> implements LeadFormHost {
   LeadFormController? _controller;
   bool _open = false;
 
@@ -2324,6 +2328,17 @@ class _SurveyCardState extends State<SurveyCard> implements LeadFormHost {
           _end('failed $errorCode'),
         _ => null, // a retryable failure shows Try again below
       };
+
+  /// Loads the survey again after a retryable failure (offline, a server
+  /// error). Does nothing in any other state.
+  Future<void> retry() async {
+    final controller = _controller;
+    final state = controller?.state.value;
+    if (controller == null || state is! LeadFormFailed || !state.retryable) {
+      return;
+    }
+    await controller.retry();
+  }
 
   void _tap() {
     final controller = _controller;
@@ -2383,7 +2398,7 @@ class _SurveyCardState extends State<SurveyCard> implements LeadFormHost {
           valueListenable: controller.state,
           builder: (_, state, __) => state is LeadFormFailed && state.retryable
               ? TextButton(
-                  onPressed: () => unawaited(controller.retry()),
+                  onPressed: () => unawaited(retry()),
                   child: const Text('Try again'))
               : const SizedBox.shrink(),
         ),
@@ -2472,14 +2487,21 @@ bool isJourneySurvey(Creative creative) =>
     creative.isJourneyAd() &&
     creative.formExperience?.type == FormExperienceType.preferenceCollector;
 
-/// The next screen of the viewer's Journey on [placement]. Call it with the
-/// same session every time (`sdk.setSessionId` once per session); the stage
-/// after a survey comes on the next request, whatever the viewer did with it.
-Future<Creative?> nextJourneyScreen(AdMoai sdk, String placement) async {
+/// The next screen of the viewer's Journey on [placement]. Pass the same
+/// [sessionId] on every request of the session, and the viewer's current
+/// choice as [journeyOpt] (never a hard-coded opt-in). The stage after a survey
+/// comes on the next request, whatever the viewer did with the survey.
+Future<Creative?> nextJourneyScreen(
+  AdMoai sdk,
+  String placement, {
+  required String sessionId,
+  required JourneyOpt journeyOpt,
+}) async {
   final request = sdk
       .createRequestBuilder()
       .addPlacement(key: placement)
-      .setJourneyOpt(JourneyOpt.optIn)
+      .setSessionId(sessionId)
+      .setJourneyOpt(journeyOpt)
       .build();
   final response = await sdk.requestAds(request);
   final decision = response.body.data?.firstOrNull;
