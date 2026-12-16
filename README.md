@@ -270,7 +270,7 @@ sdk.fireImpression(creative.tracking);                        // optional: key: 
 sdk.fireClick(creative.tracking);                             // optional: key: "default"
 sdk.fireVideoEvent(creative.tracking, "start");
 sdk.fireCustomEvent(creative.tracking, "companionOpened");
-sdk.fireCompletion(creative.tracking, key: creative.tracking.completions!.first.key); // Journey custom_event deals; never hard-code the key
+if (creative.hasCompletionUrl) sdk.fireCompletion(creative.tracking, key: creative.tracking.completions!.first.key); // Journey custom_event deals; never hard-code the key
 sdk.fireTracking(url);                                         // fire a URL you already hold
 
 // Carousel slides (see Carousel): the first slide shown, every move, every tap that opens
@@ -2284,11 +2284,15 @@ import 'dart:async';
 
 import 'package:admoai/admoai.dart';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
-/// A survey creative as an inline card. [onDone] hears `completed`, `closed`,
-/// `expired`, `failed <code>` or `link <purpose>`. After a retryable failure
-/// the card shows Try again; your app can also call [SurveyCardState.retry]
-/// through a `GlobalKey<SurveyCardState>`.
+/// A survey creative as an inline card. [onDone] hears, once, how it ended:
+/// `completed` or `closed` (the viewer closed it, after or before submitting),
+/// `expired`, `failed <code>`, or `ended` (the SDK closed it: a withdrawn
+/// declaration, another signed-in user, `disposeAllLeadForms()`). Remove the
+/// card and the ad then. After a retryable failure the card shows Try again;
+/// your app can also call [SurveyCardState.retry] through a
+/// `GlobalKey<SurveyCardState>`.
 class SurveyCard extends StatefulWidget {
   const SurveyCard({
     super.key,
@@ -2308,6 +2312,7 @@ class SurveyCard extends StatefulWidget {
 class SurveyCardState extends State<SurveyCard> implements LeadFormHost {
   LeadFormController? _controller;
   bool _open = false;
+  bool _submitted = false;
 
   @override
   void initState() {
@@ -2321,13 +2326,22 @@ class SurveyCardState extends State<SurveyCard> implements LeadFormHost {
     widget.sdk.fireImpression(widget.creative.tracking);
   }
 
-  void _onState() => switch (_controller?.state.value) {
-        LeadFormSubmitted() => _end('completed'),
-        LeadFormExpired() => _end('expired'),
-        LeadFormFailed(:final errorCode, retryable: false) =>
-          _end('failed $errorCode'),
-        _ => null, // a retryable failure shows Try again below
-      };
+  void _onState() {
+    switch (_controller?.state.value) {
+      // Submitted: keep the survey open; its confirmation (and Website
+      // button) may follow. It ends when the viewer closes it.
+      case LeadFormSubmitted():
+        _submitted = true;
+      case LeadFormExpired():
+        _endAfterFrame('expired');
+      case LeadFormFailed(:final errorCode, retryable: false):
+        _endAfterFrame('failed $errorCode');
+      case LeadFormDisposed():
+        _endAfterFrame('ended');
+      default:
+        break; // a retryable failure shows Try again below
+    }
+  }
 
   /// Loads the survey again after a retryable failure (offline, a server
   /// error). Does nothing in any other state.
@@ -2355,29 +2369,42 @@ class SurveyCardState extends State<SurveyCard> implements LeadFormHost {
   }
 
   @override
-  void onRequestClose(LeadFormController controller) => _end(
-      controller.state.value is LeadFormSubmitted ? 'completed' : 'closed');
+  void onRequestClose(LeadFormController controller) =>
+      _endAfterFrame(_submitted ? 'completed' : 'closed');
 
   @override
   void onOpenExternalLink(
-          LeadFormController controller, LeadFormLinkPurpose purpose, Uri url) =>
-      widget.onDone('link ${purpose.wireName}'); // open url outside the form
+      LeadFormController controller, LeadFormLinkPurpose purpose, Uri url) {
+    // The privacy policy, or the Website button after the survey: open it
+    // outside the form. The survey stays open.
+    unawaited(launchUrl(url, mode: LaunchMode.externalApplication));
+  }
 
-  void _end(String outcome) {
+  /// Tells the app after the current frame, never while Flutter builds or
+  /// tears down widgets, and only while the card is still mounted.
+  void _endAfterFrame(String outcome) {
+    if (!_release()) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onDone(outcome);
+    });
+  }
+
+  /// Lets the controller go, once. False if it was already released.
+  bool _release() {
     final controller = _controller;
-    if (controller == null) return;
+    if (controller == null) return false;
     _controller = null;
     controller.state.removeListener(_onState);
     scheduleMicrotask(() {
       controller.setVisible(false);
       unawaited(controller.dispose());
     });
-    widget.onDone(outcome);
+    return true;
   }
 
   @override
   void dispose() {
-    _end('closed');
+    _release(); // the app removed the card: nothing to report
     super.dispose();
   }
 
@@ -2408,9 +2435,10 @@ class SurveyCardState extends State<SurveyCard> implements LeadFormHost {
 }
 ```
 
-A survey that completes with no confirmation closes by itself right after it is submitted: read
-`LeadFormSubmitted` from `controller.state` as it happens, as above. Once the controller is disposed,
-its state is `LeadFormDisposed` whether the survey was completed or closed partway.
+`LeadFormSubmitted` is the moment the survey completed: remember it, as the card does, and keep the
+survey on screen until the viewer closes it, since its confirmation and Website button may follow.
+Once the controller is disposed, its state is `LeadFormDisposed` whether the survey was completed or
+closed partway.
 
 ### What the SDK reports
 
@@ -2432,7 +2460,7 @@ never adds the step to it. Never fire a survey's events yourself.
 - **The page answered any other HTTP 4xx** (such as 404) before the survey opened: `LeadFormFailed('form_not_available', retryable: false)`. Dispose the controller and stop showing the creative; retrying cannot help.
 - **A submission whose answer was lost**: the survey page asks the form service and shows the result; your app only sees `LeadFormSubmitted` when the response was accepted.
 - **The web content stopped** before the survey opened: `LeadFormFailed('renderer_gone', retryable: true)`; `retry()` loads it again. After it opened: `LeadFormFailed('renderer_gone', retryable: false)`. Close it and remove the ad.
-- **Answers are saved step by step** by the survey page, never by your app. After the viewer closes a survey halfway, request a new ad for that slot. A new controller for the same creative reopens the survey at the step saved. Your app is not told whether the viewer answered any step: a close looks the same either way, and a partial response is the advertiser's, in their reporting.
+- **Answers are saved step by step** by the survey page, never by your app. A survey the viewer closes halfway has ended, as in step 7: never open the same creative again, request a new ad for that slot. Your app is not told whether the viewer answered any step: a close looks the same either way, and a partial response is the advertiser's, in their reporting.
 
 ### Journey surveys
 
