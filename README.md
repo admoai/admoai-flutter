@@ -2292,7 +2292,9 @@ import 'package:url_launcher/url_launcher.dart';
 /// declaration, another signed-in user, `disposeAllLeadForms()`). Remove the
 /// card and the ad then. After a retryable failure the card shows Try again;
 /// your app can also call [SurveyCardState.retry] through a
-/// `GlobalKey<SurveyCardState>`.
+/// `GlobalKey<SurveyCardState>`. The card draws its own Close (inline forms
+/// do), hidden while the survey is submitting. A new [creative] gets a new
+/// controller.
 class SurveyCard extends StatefulWidget {
   const SurveyCard({
     super.key,
@@ -2317,6 +2319,22 @@ class SurveyCardState extends State<SurveyCard> implements LeadFormHost {
   @override
   void initState() {
     super.initState();
+    _start();
+  }
+
+  /// A new creative is a new serve: never reuse the old one's controller.
+  @override
+  void didUpdateWidget(SurveyCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.creative != widget.creative) {
+      _release();
+      _open = false;
+      _submitted = false;
+      _start();
+    }
+  }
+
+  void _start() {
     _controller = widget.sdk.createFormController(widget.creative,
         presentation: LeadFormPresentation.inline, host: this);
     final controller = _controller;
@@ -2387,6 +2405,7 @@ class SurveyCardState extends State<SurveyCard> implements LeadFormHost {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) widget.onDone(outcome);
     });
+    WidgetsBinding.instance.scheduleFrame();
   }
 
   /// Lets the controller go, once. False if it was already released.
@@ -2423,11 +2442,23 @@ class SurveyCardState extends State<SurveyCard> implements LeadFormHost {
         LeadFormView(controller: controller),
         ValueListenableBuilder<LeadFormState>(
           valueListenable: controller.state,
-          builder: (_, state, __) => state is LeadFormFailed && state.retryable
-              ? TextButton(
-                  onPressed: () => unawaited(retry()),
-                  child: const Text('Try again'))
-              : const SizedBox.shrink(),
+          builder: (_, state, __) => Align(
+            alignment: Alignment.topRight,
+            child: Row(mainAxisSize: MainAxisSize.min, children: [
+              if (state is LeadFormFailed && state.retryable)
+                TextButton(
+                    onPressed: () => unawaited(retry()),
+                    child: const Text('Try again')),
+              // Your own close control (step 7), never while submitting.
+              if (state is! LeadFormSubmitting)
+                IconButton(
+                  tooltip: 'Close',
+                  icon: const Icon(Icons.close),
+                  onPressed: () =>
+                      _endAfterFrame(_submitted ? 'completed' : 'closed'),
+                ),
+            ]),
+          ),
         ),
       ]),
     );
