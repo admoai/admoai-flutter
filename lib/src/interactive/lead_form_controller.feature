@@ -429,6 +429,26 @@ Feature: An app prepares and opens a Lead Generation form through one controller
     When the app goes to the background and comes back
     Then the survey no longer listens for it, so a survey the app never disposed can still be cleaned up
 
+  Scenario: a survey this app opened reopens after its serve deadline, and the engine decides when it ends
+    Given a survey the viewer opened, answered in part and closed
+    When the app makes a new controller for the same creative 20 minutes after it was served
+    Then the survey loads and opens again, and only the page's own expiry ends it
+
+  Scenario: a survey never opened still ends at its serve deadline
+    Given a survey this app served but never opened
+    When the app makes a new controller for it 16 minutes after it was served
+    Then the survey is expired, nothing loads, and the app requests a new ad
+
+  Scenario: a change of signed-in user forgets which surveys were opened
+    Given a survey the viewer opened and closed
+    When the app closes every form for another user and makes a new controller for the same creative after its serve deadline
+    Then the survey is expired, so the next person never sees saved answers
+
+  Scenario: a Lead Generation form opened before still ends at its serve deadline
+    Given a Lead Generation form the viewer opened and closed
+    When the app makes a new controller for the same creative after its serve deadline
+    Then the form is expired, as a Lead Generation form never reopens
+
   Scenario: a survey offline before it opens can be retried in the same session
     Given a prepared survey whose page cannot load because the device is offline
     When the viewer retries

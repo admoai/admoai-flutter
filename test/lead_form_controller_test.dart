@@ -6,6 +6,7 @@ import 'package:admoai/admoai.dart';
 import 'package:admoai/src/interactive/bridge_protocol.dart'
     show BridgeContract;
 import 'package:admoai/src/interactive/lead_form_beacon.dart';
+import 'package:admoai/src/interactive/lead_form_registry.dart';
 import 'package:admoai/src/models/interactive_experience.dart'
     show stampLeadGenerationDeadline;
 import 'package:admoai/src/utils/boot_clock.dart';
@@ -2047,6 +2048,93 @@ void main() {
     foreground.value = false;
     foreground.value = true;
     expect(r.state, isA<LeadFormExpired>());
+  });
+
+  /// A survey opened (activated), then closed, under [registry].
+  Future<void> openedThenClosed(LeadFormRegistry registry) async {
+    final first =
+        FakeRig(surveyForm(), surveyFixtures, beforeExpiry, registry: registry);
+    await first.controller.prepare();
+    first.say('bridge_ready');
+    first.say('prepared');
+    await first.controller.open();
+    first.say('activated');
+    first.controller.setVisible(true);
+    expect(first.state, isA<LeadFormVisible>());
+    await first.controller.dispose();
+  }
+
+  scenario(
+      'a survey this app opened reopens after its serve deadline, and the engine decides when it ends',
+      () async {
+    final registry = LeadFormRegistry();
+    await openedThenClosed(registry);
+
+    final minute20 = beforeExpiry.add(const Duration(minutes: 20));
+    final again =
+        FakeRig(surveyForm(), surveyFixtures, minute20, registry: registry);
+    // The expiry timer of a new survey controller fires; nothing ends it.
+    again.timers.advance(const Duration(minutes: 1).inMilliseconds);
+    expect(again.state, isA<LeadFormIdle>());
+    await again.controller.prepare();
+    expect(again.surface.created, hasLength(1));
+    again.say('bridge_ready');
+    again.say('prepared');
+    await again.controller.open();
+    expect(again.sent, contains('activate'));
+    again.say('activated');
+    expect(again.state, isA<LeadFormReadyToShow>());
+
+    // The engine's clock ends a session it no longer holds: the page says so.
+    final late =
+        FakeRig(surveyForm(), surveyFixtures, minute20, registry: registry);
+    await late.controller.prepare();
+    late.say('bridge_ready');
+    late.say('prepare_failed', {'errorCode': 'expired', 'retryable': false});
+    expect(late.state, isA<LeadFormExpired>());
+  });
+
+  scenario('a survey never opened still ends at its serve deadline', () async {
+    final registry = LeadFormRegistry();
+    final minute16 = beforeExpiry.add(const Duration(minutes: 16));
+    final r =
+        FakeRig(surveyForm(), surveyFixtures, minute16, registry: registry);
+    await r.controller.prepare();
+    expect(r.state, isA<LeadFormExpired>());
+    expect(r.surface.created, isEmpty);
+  });
+
+  scenario('a change of signed-in user forgets which surveys were opened',
+      () async {
+    final registry = LeadFormRegistry();
+    await openedThenClosed(registry);
+    registry.disposeAll();
+
+    final r =
+        FakeRig(surveyForm(), surveyFixtures, afterExpiry, registry: registry);
+    await r.controller.prepare();
+    expect(r.state, isA<LeadFormExpired>());
+    expect(r.surface.created, isEmpty);
+  });
+
+  scenario(
+      'a Lead Generation form opened before still ends at its serve deadline',
+      () async {
+    final registry = LeadFormRegistry();
+    final first =
+        FakeRig(descriptor(), fixtures, beforeExpiry, registry: registry);
+    await first.controller.prepare();
+    first.say('bridge_ready');
+    first.say('prepared');
+    await first.controller.open();
+    first.say('activated');
+    await first.controller.dispose();
+
+    final again =
+        FakeRig(descriptor(), fixtures, afterExpiry, registry: registry);
+    await again.controller.open();
+    expect(again.state, isA<LeadFormExpired>());
+    expect(again.surface.created, isEmpty);
   });
 
   scenario(
