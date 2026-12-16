@@ -922,6 +922,9 @@ class LeadFormController {
     if (_state.value is! LeadFormActivating && !recovering) return;
     _clearDeadline();
     if (recovering) _set(const LeadFormActivating());
+    // A listener of that state may have closed this form (another user, or
+    // surveys withdrawn): a closed form records nothing.
+    if (_disposed) return;
     // The page must run the kind of form the creative carries: a survey page
     // for a lead descriptor (or the reverse) is never shown.
     final formType = payload['formType'] as String? ??
