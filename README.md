@@ -2020,8 +2020,10 @@ told and does nothing.
 | The SDK closes it: `setUserConfig` with another user id, `disableInteractiveExperiences()` (Lead Generation forms only), `disablePreferenceCollector()` (surveys only), a new provider, `disposeAllLeadForms()`, `sdk.dispose()` | `state` becomes `LeadFormDisposed` | Remove the view and the ad |
 | A final failure or the deadline | `state` becomes `LeadFormFailed(retryable: false)` or `LeadFormExpired` | Remove the view and the ad |
 
-After any close, **hide the creative or request a new ad**. Never open the same creative again: its
-form instance has ended. `dispose()` is safe to call twice.
+After any close of a Lead Generation form, **hide the creative or request a new ad**. Never open the
+same creative again: its form instance has ended. A survey is the exception: a survey that was opened
+can be reopened from the same loaded ad, see
+[Expiry and recovery](#expiry-and-recovery). `dispose()` is safe to call twice.
 
 While the form is visible, `LeadFormView` takes Android's system back press and hands it to
 `controller.handleBack()`. It returns `false`, sending nothing, before the form is visible, while you
@@ -2469,7 +2471,8 @@ class SurveyCardState extends State<SurveyCard> implements LeadFormHost {
 `LeadFormSubmitted` is the moment the survey completed: remember it, as the card does, and keep the
 survey on screen until the viewer closes it, since its confirmation and Website button may follow.
 Once the controller is disposed, its state is `LeadFormDisposed` whether the survey was completed or
-closed partway.
+closed partway. To let the viewer reopen it (see [Expiry and recovery](#expiry-and-recovery)), keep the
+creative and show a new `SurveyCard` for it: the new card makes a new controller.
 
 ### What the SDK reports
 
@@ -2491,7 +2494,12 @@ never adds the step to it. Never fire a survey's events yourself.
 - **The page answered any other HTTP 4xx** (such as 404) before the survey opened: `LeadFormFailed('form_not_available', retryable: false)`. Dispose the controller and stop showing the creative; retrying cannot help.
 - **A submission whose answer was lost**: the survey page asks the form service and shows the result; your app only sees `LeadFormSubmitted` when the response was accepted.
 - **The web content stopped** before the survey opened: `LeadFormFailed('renderer_gone', retryable: true)`; `retry()` loads it again. After it opened: `LeadFormFailed('renderer_gone', retryable: false)`. Close it and remove the ad.
-- **Answers are saved step by step** by the survey page, never by your app. A survey the viewer closes halfway has ended, as in step 7: never open the same creative again, request a new ad for that slot. Your app is not told whether the viewer answered any step: a close looks the same either way, and a partial response is the advertiser's, in their reporting.
+- **Answers are saved step by step** by the survey page, never by your app. Your app is not told whether the viewer answered any step: a close looks the same either way, and a partial response is the advertiser's, in their reporting.
+- **Reopening the same ad.**
+  - A served survey ad can be opened for the first time within 15 minutes of being served.
+  - Once opened, reopening the same loaded ad restores that session's saved answers while the session is valid: 60 minutes from the first open. Reopen it with a new controller from `createFormController` for the same creative, as the controller you disposed cannot open again.
+  - A newly loaded ad starts blank. The earlier answers stay with the advertiser as a partial response.
+  - After the survey was completed, tapping the same ad shows the completed outcome, never a second response.
 
 ### Journey surveys
 
