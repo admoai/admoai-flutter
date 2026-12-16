@@ -432,7 +432,7 @@ Feature: An app prepares and opens a Lead Generation form through one controller
   Scenario: a survey this app opened reopens after its serve deadline, and the engine decides when it ends
     Given a survey the viewer opened, answered in part and closed
     When the app makes a new controller for the same creative 20 minutes after it was served
-    Then the survey loads and opens again, and only the page's own expiry ends it
+    Then the survey loads and opens again, with no timer of its own, and only the page's own expiry ends it
 
   Scenario: a survey never opened still ends at its serve deadline
     Given a survey this app served but never opened
@@ -443,6 +443,11 @@ Feature: An app prepares and opens a Lead Generation form through one controller
     Given a survey the viewer opened and closed
     When the app closes every form for another user and makes a new controller for the same creative after its serve deadline
     Then the survey is expired, so the next person never sees saved answers
+
+  Scenario: an app that withdraws surveys forgets which were opened
+    Given a survey the viewer opened and closed
+    When the app withdraws its survey declaration, declares it again, and makes a new controller for the same creative after its serve deadline
+    Then the survey is expired
 
   Scenario: a Lead Generation form opened before still ends at its serve deadline
     Given a Lead Generation form the viewer opened and closed

@@ -2073,9 +2073,11 @@ void main() {
     final minute20 = beforeExpiry.add(const Duration(minutes: 20));
     final again =
         FakeRig(surveyForm(), surveyFixtures, minute20, registry: registry);
-    // The expiry timer of a new survey controller fires; nothing ends it.
+    // No serve-deadline timer of its own: nothing wakes it up, nothing ends it.
+    expect(again.timers.pending, 0);
     again.timers.advance(const Duration(minutes: 1).inMilliseconds);
     expect(again.state, isA<LeadFormIdle>());
+    expect(again.timers.pending, 0);
     await again.controller.prepare();
     expect(again.surface.created, hasLength(1));
     again.say('bridge_ready');
@@ -2109,6 +2111,18 @@ void main() {
     final registry = LeadFormRegistry();
     await openedThenClosed(registry);
     registry.disposeAll();
+
+    final r =
+        FakeRig(surveyForm(), surveyFixtures, afterExpiry, registry: registry);
+    await r.controller.prepare();
+    expect(r.state, isA<LeadFormExpired>());
+    expect(r.surface.created, isEmpty);
+  });
+
+  scenario('an app that withdraws surveys forgets which were opened', () async {
+    final registry = LeadFormRegistry();
+    await openedThenClosed(registry);
+    registry.forgetOpenedSurveys();
 
     final r =
         FakeRig(surveyForm(), surveyFixtures, afterExpiry, registry: registry);
