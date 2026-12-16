@@ -107,6 +107,12 @@ class LeadFormController {
   /// bounds it); one that failed or was undone leaves the deadline in force.
   bool get _expiryApplies => !_disposed && !_ended && !_activatedReceived;
 
+  /// A survey this SDK instance opened before: the serve deadline (the
+  /// descriptor's `expiresAt`) no longer ends it. No timer of its own: the
+  /// page reports `expired` when the engine's session has ended.
+  bool get _reopensSurvey =>
+      _isSurvey && (_registry?.wasSurveyOpened(formInstanceId) ?? false);
+
   void _checkExpiryOnReturn() {
     if (!_foreground.value ||
         !_expiryApplies ||
@@ -412,6 +418,9 @@ class LeadFormController {
       'presentation: ${presentation.name}, state: ${_state.value})';
 
   bool _expired() {
+    // A survey this SDK instance already opened is past its serve deadline's
+    // reach: reopening it is the engine's call, answered by its page.
+    if (_reopensSurvey) return false;
     final stamp = _deadlineStamp;
     if (stamp == null) return !_clock().toUtc().isBefore(_descriptor.expiresAt);
     // Either clock may end it: the monotonic one ignores a device clock set
@@ -920,6 +929,7 @@ class LeadFormController {
       return;
     }
     _activatedReceived = true;
+    if (_isSurvey) _registry?.surveyOpened(formInstanceId);
     _activation = payload;
     _stepUrls = <String, String>{};
     _requested = {

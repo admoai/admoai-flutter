@@ -15,6 +15,19 @@ class LeadFormRegistry {
   // Prepares that found every hidden place taken, oldest first.
   final List<WeakReference<LeadFormController>> _waiting = [];
 
+  // The surveys (form instance ids) this instance opened. The serve deadline
+  // no longer ends a new controller for one of them: the engine's clock
+  // decides, and its page says when the session has ended (PC-BR-164).
+  final Set<String> _openedSurveys = {};
+
+  /// Remembers that the survey [formInstanceId] was opened here.
+  void surveyOpened(String formInstanceId) =>
+      _openedSurveys.add(formInstanceId);
+
+  /// Whether this instance opened the survey [formInstanceId] before.
+  bool wasSurveyOpened(String formInstanceId) =>
+      _openedSurveys.contains(formInstanceId);
+
   /// Adds [controller], forgetting those that are gone or disposed.
   void register(LeadFormController controller) {
     _controllers.removeWhere((r) {
@@ -72,6 +85,8 @@ class LeadFormRegistry {
     final live = _live();
     _controllers.clear();
     _waiting.clear();
+    // Another person, or none: never reopen what the last one answered.
+    _openedSurveys.clear();
     for (final c in live) {
       // dispose() marks the controller disposed before it first yields.
       c.dispose().catchError((Object _) {});
