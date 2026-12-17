@@ -107,6 +107,12 @@ class LeadFormController {
   /// bounds it); one that failed or was undone leaves the deadline in force.
   bool get _expiryApplies => !_disposed && !_ended && !_activatedReceived;
 
+  /// A survey this SDK instance opened before: the serve deadline (the
+  /// descriptor's `expiresAt`) no longer ends it. No timer of its own: the
+  /// page reports `expired` when the engine's session has ended.
+  bool get _reopensSurvey =>
+      _isSurvey && (_registry?.wasSurveyOpened(formInstanceId) ?? false);
+
   void _checkExpiryOnReturn() {
     if (!_foreground.value ||
         !_expiryApplies ||
@@ -412,6 +418,9 @@ class LeadFormController {
       'presentation: ${presentation.name}, state: ${_state.value})';
 
   bool _expired() {
+    // A survey this SDK instance already opened is past its serve deadline's
+    // reach: reopening it is the engine's call, answered by its page.
+    if (_reopensSurvey) return false;
     final stamp = _deadlineStamp;
     if (stamp == null) return !_clock().toUtc().isBefore(_descriptor.expiresAt);
     // Either clock may end it: the monotonic one ignores a device clock set
@@ -446,6 +455,9 @@ class LeadFormController {
   /// firing, since the device clock may have moved meanwhile.
   void _armExpiry() {
     _expiryTimer?.cancel();
+    _expiryTimer = null;
+    // A reopened survey has no serve deadline here: nothing to wait for.
+    if (_reopensSurvey) return;
     final left = _untilExpiry();
     // Held weakly, like the foreground listener: a pending timer never keeps
     // a survey the app dropped from being collected.
@@ -457,7 +469,7 @@ class LeadFormController {
 
   void _onExpiryTimer() {
     _expiryTimer = null;
-    if (!_expiryApplies) return;
+    if (!_expiryApplies || _reopensSurvey) return;
     if (_state.value is! LeadFormActivating && _expired()) {
       _expire();
     } else {
@@ -910,6 +922,9 @@ class LeadFormController {
     if (_state.value is! LeadFormActivating && !recovering) return;
     _clearDeadline();
     if (recovering) _set(const LeadFormActivating());
+    // A listener of that state may have closed this form (another user, or
+    // surveys withdrawn): a closed form records nothing.
+    if (_disposed) return;
     // The page must run the kind of form the creative carries: a survey page
     // for a lead descriptor (or the reverse) is never shown.
     final formType = payload['formType'] as String? ??
@@ -920,6 +935,7 @@ class LeadFormController {
       return;
     }
     _activatedReceived = true;
+    if (_isSurvey) _registry?.surveyOpened(formInstanceId);
     _activation = payload;
     _stepUrls = <String, String>{};
     _requested = {

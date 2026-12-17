@@ -1,5 +1,10 @@
 ## Unreleased
 
+### Fixed
+
+- **An older API version is no longer silent.** An app that opts in to Lead Generation forms or declares surveys with an `apiVersion` older than `2025-11-01` is now warned, as it already was with none; the engine serves neither on an older version. The warnings use the same words as the iOS and Android SDKs.
+- **A survey the viewer opened can be reopened after 15 minutes.** A new controller for a survey this SDK instance already opened is no longer ended as expired once the serve deadline (`expiresAt`, 15 minutes after the response) has passed. It loads, and the survey restores its saved answers while its session lasts, 60 minutes from the first open; the survey page says when the session has ended. A survey never opened still expires at its serve deadline, a Lead Generation form never reopens, and a change of signed-in user, or withdrawing surveys, forgets which surveys were opened. The SDK keeps no timer of its own for a reopened survey.
+
 ### Documentation
 
 - **Journey surveys.** The README's "Preference Collector surveys" gains "Journey surveys": how a survey screen of a Journey is recognised (`formExperience` and `isJourneyAd()`), why surveys must be declared, when the Journey moves past the survey, and what completes it, with a compiled example. The same section is in the iOS and Android READMEs. "Journey Lead Forms" names both descriptors and links to it.

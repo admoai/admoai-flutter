@@ -332,7 +332,7 @@ void main() {
     final warnings = t.logs
         .where((r) =>
             r.level == Level.WARNING &&
-            r.message.contains('Interactive experiences enabled but'))
+            r.message.contains('Lead Generation ads are served on apiVersion'))
         .length;
     expect(warnings, 1);
   });
