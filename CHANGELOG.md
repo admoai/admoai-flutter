@@ -1,3 +1,9 @@
+## Unreleased
+
+### Fixed
+
+- **An older API version is no longer silent.** An app that opts in to Lead Generation forms or declares surveys with an `apiVersion` older than `2025-11-01` is now warned, as it already was with none; the engine serves neither on an older version. The warnings use the same words as the iOS and Android SDKs.
+
 ## 0.11.0 - 2026-12-11
 
 ### Added
