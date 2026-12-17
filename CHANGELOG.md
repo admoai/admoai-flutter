@@ -1,17 +1,4 @@
-## Unreleased
-
-### Fixed
-
-- **An older API version is no longer silent.** An app that opts in to Lead Generation forms or declares surveys with an `apiVersion` older than `2025-11-01` is now warned, as it already was with none; the engine serves neither on an older version. The warnings use the same words as the iOS and Android SDKs.
-- **A survey the viewer opened can be reopened after 15 minutes.** A new controller for a survey this SDK instance already opened is no longer ended as expired once the serve deadline (`expiresAt`, 15 minutes after the response) has passed. It loads, and the survey restores its saved answers while its session lasts, 60 minutes from the first open; the survey page says when the session has ended. A survey never opened still expires at its serve deadline, a Lead Generation form never reopens, and a change of signed-in user, or withdrawing surveys, forgets which surveys were opened. The SDK keeps no timer of its own for a reopened survey.
-
-### Documentation
-
-- **Journey surveys.** The README's "Preference Collector surveys" gains "Journey surveys": how a survey screen of a Journey is recognised (`formExperience` and `isJourneyAd()`), why surveys must be declared, when the Journey moves past the survey, and what completes it, with a compiled example. The same section is in the iOS and Android READMEs. "Journey Lead Forms" names both descriptors and links to it.
-- The survey section starts the SDK on API version 2025-11-01 in code, has a standalone survey card example, says the `LeadForm*` types drive surveys too, and corrects two recovery rules: `renderer_gone` before the survey opened is retryable, and a survey that was opened reopens from the same loaded ad with its saved answers for 60 minutes from the first open (Step 7 keeps "never reopen" for Lead Generation forms).
-- `disableInteractiveExperiences()` is documented as closing Lead Generation forms only, and the Journey examples read the completion key from `tracking.completions` instead of hard-coding it.
-
-## 0.11.0 - 2026-12-11
+## 0.11.0 - 2026-12-17
 
 ### Added
 
@@ -27,6 +14,17 @@
 
 - A website click the form reports before handing the link is now counted when the link is handed, as in the iOS and Android SDKs.
 - `interactiveExperiencesEnabled` reads `false` on a device that cannot host the form, where requests already declared nothing.
+
+### Fixed
+
+- **An older API version is no longer silent.** An app that opts in to Lead Generation forms or declares surveys with an `apiVersion` older than `2025-11-01` is now warned, as it already was with none; the engine serves neither on an older version. The warnings use the same words as the iOS and Android SDKs.
+- **A survey the viewer opened can be reopened after 15 minutes.** A new controller for a survey this SDK instance already opened is no longer ended as expired once the serve deadline (`expiresAt`, 15 minutes after the response) has passed. It loads, and the survey restores its saved answers while its session lasts, 60 minutes from the first open; the survey page says when the session has ended. A survey never opened still expires at its serve deadline, a Lead Generation form never reopens, and a change of signed-in user, or withdrawing surveys, forgets which surveys were opened. The SDK keeps no timer of its own for a reopened survey.
+
+### Documentation
+
+- **Journey surveys.** The README's "Preference Collector surveys" gains "Journey surveys": how a survey screen of a Journey is recognised (`formExperience` and `isJourneyAd()`), why surveys must be declared, when the Journey moves past the survey, and what completes it, with a compiled example. The same section is in the iOS and Android READMEs. "Journey Lead Forms" names both descriptors and links to it.
+- The survey section starts the SDK on API version 2025-11-01 in code, has a standalone survey card example, says the `LeadForm*` types drive surveys too, and corrects two recovery rules: `renderer_gone` before the survey opened is retryable, and a survey that was opened reopens from the same loaded ad with its saved answers for 60 minutes from the first open (Step 7 keeps "never reopen" for Lead Generation forms).
+- `disableInteractiveExperiences()` is documented as closing Lead Generation forms only, and the Journey examples read the completion key from `tracking.completions` instead of hard-coding it.
 
 ## 0.10.0 - 2026-12-07
 
