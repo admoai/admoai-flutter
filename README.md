@@ -1395,7 +1395,7 @@ READMEs. Behaviour is the same in all three; differences are named where they ex
 |---|---|
 | Package | `admoai: ^0.9.0` in `pubspec.yaml` (0.9.0 is the first version with Lead Generation forms) |
 | Import | `import 'package:admoai/admoai.dart';` |
-| API version | `SDKConfig(apiVersion: '2025-11-01')`, or later. Without it the engine serves no Lead Generation ads, and the SDK logs a warning when you opt in without one |
+| API version | `SDKConfig(apiVersion: '2025-11-01')`, or later. Without it the engine serves no Lead Generation ads, and the SDK logs a warning when you opt in without one or with an older one |
 | Flutter / Dart | Flutter 3.27 or later, Dart 3.6 or later |
 | iOS | iOS 14 or later. The pod declares `platform :ios, '14.0'`: set `platform :ios, '14.0'` (or later) in your `ios/Podfile` and the Runner target's deployment target (`IPHONEOS_DEPLOYMENT_TARGET`) to 14.0 or later |
 | Android | `minSdk 21`, `compileSdk 35`. The SDK adds `androidx.webkit:webkit:1.12.1` |
@@ -2168,7 +2168,7 @@ READMEs.
 | Need | Value |
 |---|---|
 | Package | `admoai: ^0.11.0` (the first version with surveys) |
-| API version | `SDKConfig(apiVersion: '2025-11-01')`, or later. **Without it the engine serves no survey**, and the SDK logs a warning when you declare surveys without one |
+| API version | `SDKConfig(apiVersion: '2025-11-01')`, or later. **Without it the engine serves no survey**, and the SDK logs a warning when you declare surveys without one or with an older one |
 | Everything else | As for Lead Generation forms: Flutter, iOS, Android, network permission, device and links |
 | Values | None. A survey never asks your app for a value; you need no `LeadFormValueProvider` |
 
