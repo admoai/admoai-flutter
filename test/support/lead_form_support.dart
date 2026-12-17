@@ -58,6 +58,9 @@ class FakeTimers {
 
   /// The fake time, for the controller's deadline accounting.
   Duration get now => Duration(milliseconds: _now);
+
+  /// How many timers are still waiting to fire.
+  int get pending => _timers.where((t) => t.isActive).length;
   final _timers = <_FakeTimer>[];
 
   Timer create(Duration d, void Function() cb) {
