@@ -278,6 +278,7 @@ Future<void> _run(Map<String, dynamic> entry, List<String> notes) async {
   } finally {
     driver.sdk.disableInteractiveExperiences();
     driver.sdk.disablePreferenceCollector();
+    driver.sdk.disableSaveToWallet();
     AdMoai.secureSurfaceAvailableForTesting = null;
     driver.dispose();
   }
@@ -1018,7 +1019,7 @@ List<String> _interactiveExperienceProblems(
     final types = ie['supportedTypes'];
     if (types is! List ||
         types.isEmpty ||
-        types.any((t) => FormExperienceType.fromWire(t) == null)) {
+        types.any((t) => _declarableType(t) == null)) {
       problems.add(
           'request.interactiveExperience.supportedTypes is a non-empty list of experience types the SDK knows (got $types)');
     } else if (!types.contains(FormExperienceType.leadGeneration.wireName) &&
@@ -1036,8 +1037,14 @@ List<String> _interactiveExperienceProblems(
 Set<FormExperienceType> _scenarioSupportedTypes(Map ie) {
   final types = ie['supportedTypes'];
   if (types == null) return {FormExperienceType.leadGeneration};
-  return {for (final t in types as List) FormExperienceType.fromWire(t)!};
+  return {for (final t in types as List) _declarableType(t)!};
 }
+
+/// The type an app can declare under this name: a form, or a Save to Wallet ad.
+FormExperienceType? _declarableType(Object? name) =>
+    name == FormExperienceType.saveToWallet.wireName
+        ? FormExperienceType.saveToWallet
+        : FormExperienceType.fromWire(name);
 
 class _ManifestKeysProvider implements LeadFormValueProvider {
   _ManifestKeysProvider(this.availableKeys);
@@ -1054,7 +1061,7 @@ class _ManifestKeysProvider implements LeadFormValueProvider {
 
 /// Applies a scenario's `request.interactiveExperience` through the SDK's public per-type
 /// declarations (`enableInteractiveExperiences` for lead forms, `enablePreferenceCollector` for
-/// surveys, as `supportedTypes` lists them), never as raw JSON. Absent does nothing. A shape or key the SDK
+/// surveys, `enableSaveToWallet` for wallet ads, as `supportedTypes` lists them), never as raw JSON. Absent does nothing. A shape or key the SDK
 /// does not know throws a [StateError]: a claim is never silently dropped.
 ///
 /// This SDK version has no form surface yet, so the opt-in never advertises on its own; the runner
@@ -1086,6 +1093,7 @@ void applyScenarioInteractiveExperience(AdMoai sdk, Object? ie) {
   if (types.contains(FormExperienceType.preferenceCollector)) {
     sdk.enablePreferenceCollector();
   }
+  if (types.contains(FormExperienceType.saveToWallet)) sdk.enableSaveToWallet();
 }
 
 /// Applies a scenario's `request.device` as the app's MANUAL device config, through the SDK's own

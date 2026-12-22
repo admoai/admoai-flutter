@@ -63,8 +63,8 @@ class InteractiveExperienceCapability {
   /// Deduplicated, in [StandardAttributeKey] declaration order.
   final List<StandardAttributeKey> availableAttributeKeys;
 
-  /// The experience types the app opens, in [FormExperienceType.known] order,
-  /// or `null` when the app declared Lead Generation alone: the field is then
+  /// The experience types the app shows: the forms in [FormExperienceType.known]
+  /// order, then [FormExperienceType.saveToWallet]; or `null` when the app declared Lead Generation alone: the field is then
   /// omitted and the engine reads lead forms only, as before the field existed.
   final List<FormExperienceType>? supportedTypes;
 
@@ -79,7 +79,10 @@ class InteractiveExperienceCapability {
         supportedTypes = supportedTypes == null
             ? null
             : List.unmodifiable(
-                FormExperienceType.known.where(supportedTypes.toSet().contains),
+                const [
+                  ...FormExperienceType.known,
+                  FormExperienceType.saveToWallet,
+                ].where(supportedTypes.toSet().contains),
               );
 
   Map<String, dynamic> toJson() => {

@@ -182,6 +182,16 @@ void main() {
       });
     });
 
+    test('save_to_wallet is declared through its own opt-in, with no keys', () {
+      const ie = {
+        'supported': true,
+        'availableAttributeKeys': <String>[],
+        'supportedTypes': ['save_to_wallet'],
+      };
+      final sent = bodyFor({...ie1, 'interactiveExperience': ie});
+      expect(_json(sent)['interactiveExperience'], ie);
+    });
+
     test('an unknown or empty type list fails with an interpreter error', () {
       for (final types in [
         <String>[],

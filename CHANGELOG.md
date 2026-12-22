@@ -1,3 +1,9 @@
+## Unreleased
+
+### Added
+
+- **Save to Wallet ads.** A native creative whose tap leads to a pass the viewer can keep in their phone's wallet. `AdMoai.enableSaveToWallet()`, `disableSaveToWallet()` and the read-back `saveToWalletEnabled` declare that your app shows them; without the declaration none is served. There is no wallet code: open the creative's `destination_url` as received, in the system browser, and fire its click. Read the README section "Save to Wallet" (needs `apiVersion: "2025-11-01"`).
+
 ## 0.11.0 - 2026-12-17
 
 ### Added
