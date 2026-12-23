@@ -130,14 +130,14 @@ void main() {
     expect(_json(body).containsKey('interactiveExperience'), isFalse);
   });
 
-  test('schemaVersion 6 to 12 is accepted and 13 refused', () {
-    for (final v in [6, 7, 8, 9, 10, 11, 12]) {
+  test('schemaVersion 6 to 13 is accepted and 14 refused', () {
+    for (final v in [6, 7, 8, 9, 10, 11, 12, 13]) {
       expect(() => requireSupportedSchemaVersion(v), returnsNormally);
     }
     expect(() => requireSupportedSchemaVersion(5), throwsStateError);
-    expect(() => requireSupportedSchemaVersion(13), throwsStateError);
+    expect(() => requireSupportedSchemaVersion(14), throwsStateError);
     try {
-      requireSupportedSchemaVersion(13);
+      requireSupportedSchemaVersion(14);
     } on StateError catch (e) {
       expect(e.message, contains('supportedTypes'));
     }

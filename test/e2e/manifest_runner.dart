@@ -30,8 +30,9 @@ import 'journey_e2e_harness.dart';
 /// (@admoai/sdk-scenarios 4.0.0); 8 adds `expect.creative.interactiveExperience` (4.1.0); 9 adds
 /// `latencyPair` on a live scenario (4.3.0); 10 adds `request.interactiveExperience.supportedTypes`
 /// (4.6.0); 11 lets `expect.creative.interactiveExperience` omit `prefillAttributeKeys` (the
-/// descriptor then carries none); 12 adds the `slideChange` step of `slideTracking`.
-const supportedSchemaVersions = {6, 7, 8, 9, 10, 11, 12};
+/// descriptor then carries none); 12 adds the `slideChange` step of `slideTracking`; 13 adds
+/// the declared type `save_to_wallet`.
+const supportedSchemaVersions = {6, 7, 8, 9, 10, 11, 12, 13};
 
 /// Throws a [StateError] naming the fix when [schemaVersion] is not one this runner executes.
 void requireSupportedSchemaVersion(Object? schemaVersion) {
@@ -40,7 +41,7 @@ void requireSupportedSchemaVersion(Object? schemaVersion) {
     'scenarios.json is schemaVersion $schemaVersion; this runner knows schemaVersion '
     '${(supportedSchemaVersions.toList()..sort()).join(' and ')} (the live expect.creative keys metadata, templateKey, contentKeys, '
     'styleIn, journeyStageKey, slides and clickKeys, and slideTracking on a live scenario; request.device and a request.custom[].value that is a list of strings; '
-    'and, from schemaVersion 7, request.interactiveExperience sent through the Lead Generation opt-in, from schemaVersion 8 expect.creative.interactiveExperience, and from schemaVersion 9 latencyPair, from schemaVersion 10 request.interactiveExperience.supportedTypes sent through the per-type declarations, from schemaVersion 11 expect.creative.interactiveExperience without prefillAttributeKeys, and from schemaVersion 12 the slideChange step of slideTracking); fixtureScenarios and their slideTracking run as unit tests in '
+    'and, from schemaVersion 7, request.interactiveExperience sent through the Lead Generation opt-in, from schemaVersion 8 expect.creative.interactiveExperience, and from schemaVersion 9 latencyPair, from schemaVersion 10 request.interactiveExperience.supportedTypes sent through the per-type declarations, from schemaVersion 11 expect.creative.interactiveExperience without prefillAttributeKeys, from schemaVersion 12 the slideChange step of slideTracking, and from schemaVersion 13 the declared type save_to_wallet); fixtureScenarios and their slideTracking run as unit tests in '
     'test/fixture_scenarios_test.dart',
   );
 }
