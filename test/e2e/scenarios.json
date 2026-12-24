@@ -1,6 +1,6 @@
 {
-  "schemaVersion": 11,
-  "description": "Shared cross-SDK E2E scenario manifest. ONE definition, executed by a thin interpreter in each SDK, so the three suites cannot drift. Declarative only: given a request, expect an outcome. Sponsored Pin tracking scenarios add `pinTracking`: the point-tracking calls an app makes on the served pins, as data, and the beacons that must reach the engine. Procedural scenarios (log capture, concurrency, retry, TTL waits) stay hand-written per SDK. Mirrored byte-identically into all three repos; a checksum test fails the build if the copies diverge. Every expected value here was verified against a live local decision-engine before being written. `fixtureScenarios` (schemaVersion 2) run offline: each decodes one golden decision-wire file (ui/platform/lib/ad-formats/golden-wire in adhub, shipped in this package under fixtures/golden-wire/) after optional `edits`, and asserts what the publisher's app reads from the decoded creative. `contentKeys` is the exact set of plain content keys (slides and matched points are asserted through their own fields); a key in `contentKeysAbsent` must decode as absent (null), never as an empty string or a placeholder; a null in `metadata` means absent. A runner that does not execute fixtureScenarios must refuse schemaVersion 2. A fixture scenario may add `slideTracking` (package 1.3.0, schemaVersion 3; a runner that does not execute it must refuse schemaVersion 3): `steps` the app takes on the decoded creative (`slideView`/`slideClick` with a 1-based slide index, `newResponse`, `fireClick` with a key or null for no key, `custom` with a key) and the beacons that must be dispatched: `beacons` is the exact ordered list of first-party beacons, each named by the tracker it must be (`slide`+`view`/`click`, or creative `click`/`custom`, with `response`), and `thirdPartyBeacons` the exact multiset of third-party tracker ids dispatched (their order is not asserted). An edit `at` `tracking` targets the creative's tracking object. From schemaVersion 6 (package 2.0.0) a live request may carry `device` (`carrier`, `category`: the app's manual device configuration, an empty object allowed) and a `custom` value may be an array of strings (publisher_segments); a runner that does not send them must refuse schemaVersion 6. From schemaVersion 7 (package 4.0.0) a live request may carry `interactiveExperience` (`supported`, `availableAttributeKeys`: the app's Lead Generation opt-in and the names, never the values, of the prefill values it holds), sent through the SDK's own opt-in; a runner that does not send it must refuse schemaVersion 7. From schemaVersion 8 (package 4.1.0) a live creative expectation may carry `interactiveExperience` (`type`, `prefillAttributeKeys`: the descriptor the served creative carries, decoded through the SDK's public API, or `false` for none); a runner that does not assert it must refuse schemaVersion 8. From schemaVersion 9 (package 4.3.0) a live scenario may carry `latencyPair` (mission ad-request-latency): `responses`, how many times the app makes the scenario's request, one after the other, through the SDK's public API; `fire`, the first-party beacons the app fires for each response through the SDK's own helpers (closed list: impression, click, custom); and `expect`: `everyBeaconCarriesPair` (every fired first-party beacon URL ends with `sdk_decision_latency_ms`, a decimal integer >= 0, and `sdk_decision_request_id`, a lowercase hyphenated UUID v4, appended after the served URL's own query, each exactly once, and removing those two keys gives back the served URL byte for byte, token `e` included), `samePairWithinResponse`, `distinctIdAcrossResponses` and `engineAcceptsEveryBeacon`. A scenario carrying it expects `outcome` served and has no third-party tracker. Every live scenario that records beacons (pinTracking, live slideTracking, latencyPair) compares beacon URLs with those two keys removed, never the exact URL. A runner that does not execute latencyPair must refuse schemaVersion 9. From schemaVersion 10 (package 4.6.0, mission preference-collector-ads) a live request's `interactiveExperience` may carry `supportedTypes`, the experience types the app declares it opens (closed list: `lead_generation`, `preference_collector`), sent through the SDK's own per-type declaration; absent means lead forms only, and an app that lists only `preference_collector` is never served a Lead Generation creative. A runner that does not send it must refuse schemaVersion 10. From package 4.9.0 (adhub#7592) a Carousel slide carries `slide_swipe` beside `slide_view` in its view trackers; it is fired only by the SDK's swipe call, which no runner drives yet (adhub#8472), so a timed advance (`slideView`) must never send it. From schemaVersion 11 (package 4.11.0, mission preference-collector-ads) a live creative's `interactiveExperience` expectation may be `{type}` alone, the shape of a survey descriptor: it asserts the served descriptor's type and that it carries no prefill attribute keys (the SDK's public API exposes none, or an empty list). A runner that does not assert the type-only shape must refuse schemaVersion 11.",
+  "schemaVersion": 13,
+  "description": "Shared cross-SDK E2E scenario manifest. ONE definition, executed by a thin interpreter in each SDK, so the three suites cannot drift. Declarative only: given a request, expect an outcome. Sponsored Pin tracking scenarios add `pinTracking`: the point-tracking calls an app makes on the served pins, as data, and the beacons that must reach the engine. Procedural scenarios (log capture, concurrency, retry, TTL waits) stay hand-written per SDK. Mirrored byte-identically into all three repos; a checksum test fails the build if the copies diverge. Every expected value here was verified against a live local decision-engine before being written. `fixtureScenarios` (schemaVersion 2) run offline: each decodes one golden decision-wire file (ui/platform/lib/ad-formats/golden-wire in adhub, shipped in this package under fixtures/golden-wire/) after optional `edits`, and asserts what the publisher's app reads from the decoded creative. `contentKeys` is the exact set of plain content keys (slides and matched points are asserted through their own fields); a key in `contentKeysAbsent` must decode as absent (null), never as an empty string or a placeholder; a null in `metadata` means absent. A runner that does not execute fixtureScenarios must refuse schemaVersion 2. A fixture scenario may add `slideTracking` (package 1.3.0, schemaVersion 3; a runner that does not execute it must refuse schemaVersion 3): `steps` the app takes on the decoded creative (`slideView`/`slideClick` with a 1-based slide index, `newResponse`, `fireClick` with a key or null for no key, `custom` with a key) and the beacons that must be dispatched: `beacons` is the exact ordered list of first-party beacons, each named by the tracker it must be (`slide`+`view`/`click`, or creative `click`/`custom`, with `response`), and `thirdPartyBeacons` the exact multiset of third-party tracker ids dispatched (their order is not asserted). An edit `at` `tracking` targets the creative's tracking object. From schemaVersion 6 (package 2.0.0) a live request may carry `device` (`carrier`, `category`: the app's manual device configuration, an empty object allowed) and a `custom` value may be an array of strings (publisher_segments); a runner that does not send them must refuse schemaVersion 6. From schemaVersion 7 (package 4.0.0) a live request may carry `interactiveExperience` (`supported`, `availableAttributeKeys`: the app's Lead Generation opt-in and the names, never the values, of the prefill values it holds), sent through the SDK's own opt-in; a runner that does not send it must refuse schemaVersion 7. From schemaVersion 8 (package 4.1.0) a live creative expectation may carry `interactiveExperience` (`type`, `prefillAttributeKeys`: the descriptor the served creative carries, decoded through the SDK's public API, or `false` for none); a runner that does not assert it must refuse schemaVersion 8. From schemaVersion 9 (package 4.3.0) a live scenario may carry `latencyPair` (mission ad-request-latency): `responses`, how many times the app makes the scenario's request, one after the other, through the SDK's public API; `fire`, the first-party beacons the app fires for each response through the SDK's own helpers (closed list: impression, click, custom); and `expect`: `everyBeaconCarriesPair` (every fired first-party beacon URL ends with `sdk_decision_latency_ms`, a decimal integer >= 0, and `sdk_decision_request_id`, a lowercase hyphenated UUID v4, appended after the served URL's own query, each exactly once, and removing those two keys gives back the served URL byte for byte, token `e` included), `samePairWithinResponse`, `distinctIdAcrossResponses` and `engineAcceptsEveryBeacon`. A scenario carrying it expects `outcome` served and has no third-party tracker. Every live scenario that records beacons (pinTracking, live slideTracking, latencyPair) compares beacon URLs with those two keys removed, never the exact URL. A runner that does not execute latencyPair must refuse schemaVersion 9. From schemaVersion 10 (package 4.6.0, mission preference-collector-ads) a live request's `interactiveExperience` may carry `supportedTypes`, the experience types the app declares it opens (closed list: `lead_generation`, `preference_collector`), sent through the SDK's own per-type declaration; absent means lead forms only, and an app that lists only `preference_collector` is never served a Lead Generation creative. A runner that does not send it must refuse schemaVersion 10. From package 4.9.0 (adhub#7592) a Carousel slide carries `slide_swipe` beside `slide_view` in its view trackers; it is fired only by the SDK's swipe call, which no runner drives yet (adhub#8472), so a timed advance (`slideView`) must never send it. From schemaVersion 11 (package 4.11.0, mission preference-collector-ads) a live creative's `interactiveExperience` expectation may be `{type}` alone, the shape of a survey descriptor: it asserts the served descriptor's type and that it carries no prefill attribute keys (the SDK's public API exposes none, or an empty list). A runner that does not assert the type-only shape must refuse schemaVersion 11. From schemaVersion 13 (package 4.14.0, mission save-to-wallet-ads) `supportedTypes` may also name `save_to_wallet`: the app can show a Save to Wallet ad, whose saving link it opens in the system browser. It is declared through the SDK's own per-type declaration and has no hosted form and no descriptor. A runner that cannot declare it must refuse schemaVersion 13. The number 12 is skipped here: it is claimed by the `slideChange` step of adhub#8472.",
   "scenarios": [
     {
       "id": "L1",
@@ -3469,6 +3469,270 @@
           ],
           "supportedTypes": [
             "lead_generation"
+          ]
+        }
+      },
+      "expect": {
+        "outcome": "noAd",
+        "decisions": 1
+      }
+    },
+    {
+      "id": "SW1",
+      "title": "an app that can show Save to Wallet ads only still gets its normal ad on 2025-11-01",
+      "comment": "Save to Wallet Ads (#9264): `save_to_wallet` joins the types an app may declare. An engine that does not know the name ignores it, so this holds on every engine.",
+      "request": {
+        "apiVersion": "2025-11-01",
+        "placements": [
+          {
+            "key": "home"
+          }
+        ],
+        "interactiveExperience": {
+          "supported": true,
+          "availableAttributeKeys": [],
+          "supportedTypes": [
+            "save_to_wallet"
+          ]
+        }
+      },
+      "expect": {
+        "outcome": "served",
+        "decisions": 1,
+        "creative": {
+          "requireMetadata": true,
+          "journey": false,
+          "priorityIn": [
+            "standard",
+            "sponsorship",
+            "house"
+          ],
+          "formatEquals": "native"
+        }
+      }
+    },
+    {
+      "id": "SW2",
+      "title": "the older API version accepts an app that can show Save to Wallet ads and ignores the declaration",
+      "request": {
+        "apiVersion": "2025-01-01",
+        "placements": [
+          {
+            "key": "home"
+          }
+        ],
+        "interactiveExperience": {
+          "supported": true,
+          "availableAttributeKeys": [],
+          "supportedTypes": [
+            "save_to_wallet"
+          ]
+        }
+      },
+      "expect": {
+        "outcome": "served",
+        "decisions": 1,
+        "creative": {
+          "requireMetadata": true,
+          "journey": false,
+          "priorityIn": [
+            "standard",
+            "sponsorship",
+            "house"
+          ]
+        }
+      }
+    },
+    {
+      "id": "SW3",
+      "title": "an app that can show Save to Wallet ads only is never served a Lead Generation creative",
+      "comment": "Same placement and engine prerequisites as IE4 (`sdk_ie_lead_generation` of the mock seed). A sent list means exactly the types it names.",
+      "request": {
+        "apiVersion": "2025-11-01",
+        "placements": [
+          {
+            "key": "sdk_ie_lead_generation"
+          }
+        ],
+        "interactiveExperience": {
+          "supported": true,
+          "availableAttributeKeys": [],
+          "supportedTypes": [
+            "save_to_wallet"
+          ]
+        }
+      },
+      "expect": {
+        "outcome": "noAd",
+        "decisions": 1
+      }
+    },
+    {
+      "id": "SW4",
+      "title": "an app that can show Save to Wallet ads only is never served a survey creative",
+      "comment": "Same placement and engine prerequisites as IE14 (`sdk_ie_preference_collector` of the mock seed).",
+      "request": {
+        "apiVersion": "2025-11-01",
+        "placements": [
+          {
+            "key": "sdk_ie_preference_collector"
+          }
+        ],
+        "interactiveExperience": {
+          "supported": true,
+          "availableAttributeKeys": [],
+          "supportedTypes": [
+            "save_to_wallet"
+          ]
+        }
+      },
+      "expect": {
+        "outcome": "noAd",
+        "decisions": 1
+      }
+    },
+    {
+      "id": "SW5",
+      "title": "an app that declares lead forms and Save to Wallet is still served a Lead Generation creative",
+      "comment": "Declaring Save to Wallet takes nothing away from the types listed beside it. Same placement and engine prerequisites as IE12.",
+      "request": {
+        "apiVersion": "2025-11-01",
+        "placements": [
+          {
+            "key": "sdk_ie_lead_generation"
+          }
+        ],
+        "interactiveExperience": {
+          "supported": true,
+          "availableAttributeKeys": [
+            "fullName",
+            "email",
+            "phone"
+          ],
+          "supportedTypes": [
+            "lead_generation",
+            "save_to_wallet"
+          ]
+        }
+      },
+      "expect": {
+        "outcome": "served",
+        "decisions": 1,
+        "creative": {
+          "journey": false,
+          "formatEquals": "native",
+          "templateKey": "lead_generation",
+          "contentKeys": [
+            "image",
+            "headline",
+            "supporting_text",
+            "cta_text"
+          ],
+          "interactiveExperience": {
+            "type": "lead_generation",
+            "prefillAttributeKeys": [
+              "fullName",
+              "email"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "SW6",
+      "title": "an app that declares Save to Wallet is served the ad with the link that saves its pass",
+      "comment": "Live runs need the `sdk_wallet_save_to_wallet` placement of the mock seed, an engine with Save to Wallet on and the interactive-experience token key set. The app opens `destination_url` in the system browser; Admoai writes it, and it is different for every ad served, so the scenario asserts the key and never the value. The creative carries no descriptor: the format has no hosted form.",
+      "request": {
+        "apiVersion": "2025-11-01",
+        "placements": [
+          {
+            "key": "sdk_wallet_save_to_wallet"
+          }
+        ],
+        "interactiveExperience": {
+          "supported": true,
+          "availableAttributeKeys": [],
+          "supportedTypes": [
+            "save_to_wallet"
+          ]
+        }
+      },
+      "expect": {
+        "outcome": "served",
+        "decisions": 1,
+        "creative": {
+          "journey": false,
+          "formatEquals": "native",
+          "templateKey": "save_to_wallet",
+          "contentKeys": [
+            "image",
+            "brand_logo",
+            "headline",
+            "supporting_text",
+            "cta_text",
+            "destination_url"
+          ],
+          "interactiveExperience": false
+        }
+      }
+    },
+    {
+      "id": "SW7",
+      "title": "an app that does not declare Save to Wallet is never served its ad",
+      "comment": "Same placement and engine prerequisites as SW6. An app that declares nothing may open links in a view of its own, where no phone can save a pass.",
+      "request": {
+        "apiVersion": "2025-11-01",
+        "placements": [
+          {
+            "key": "sdk_wallet_save_to_wallet"
+          }
+        ]
+      },
+      "expect": {
+        "outcome": "noAd",
+        "decisions": 1
+      }
+    },
+    {
+      "id": "SW8",
+      "title": "the older API version never serves a Save to Wallet ad, declared or not",
+      "comment": "Same placement and engine prerequisites as SW6. The 2025-01-01 shortlist excludes the Save to Wallet lineage.",
+      "request": {
+        "apiVersion": "2025-01-01",
+        "placements": [
+          {
+            "key": "sdk_wallet_save_to_wallet"
+          }
+        ],
+        "interactiveExperience": {
+          "supported": true,
+          "availableAttributeKeys": [],
+          "supportedTypes": [
+            "save_to_wallet"
+          ]
+        }
+      },
+      "expect": {
+        "outcome": "noAd",
+        "decisions": 1
+      }
+    },
+    {
+      "id": "SW9",
+      "title": "a Save to Wallet ad whose pass was never published is not served",
+      "comment": "Live runs need the `sdk_wallet_not_ready` placement of the mock seed and SW6's engine prerequisites.",
+      "request": {
+        "apiVersion": "2025-11-01",
+        "placements": [
+          {
+            "key": "sdk_wallet_not_ready"
+          }
+        ],
+        "interactiveExperience": {
+          "supported": true,
+          "availableAttributeKeys": [],
+          "supportedTypes": [
+            "save_to_wallet"
           ]
         }
       },
