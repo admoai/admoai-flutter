@@ -1,0 +1,83 @@
+{
+  "success": true,
+  "data": [
+    {
+      "placement": "home_feed",
+      "creatives": [
+        {
+          "contents": [
+            {
+              "key": "image",
+              "type": "image",
+              "value": "https://cdn.admoai.com/media/volta-loyalty-card.jpg"
+            },
+            {
+              "key": "brand_logo",
+              "type": "image",
+              "value": "https://cdn.admoai.com/media/volta-logo.png"
+            },
+            {
+              "key": "headline",
+              "type": "text",
+              "value": "Your tenth coffee is free"
+            },
+            {
+              "key": "supporting_text",
+              "type": "text",
+              "value": "Keep the card in your phone's wallet."
+            },
+            {
+              "key": "cta_text",
+              "type": "text",
+              "value": "Save to wallet"
+            },
+            {
+              "key": "destination_url",
+              "type": "url",
+              "value": "https://api.admoai.com/v1/wallet/save#t=tok.save_to_wallet.full.save"
+            }
+          ],
+          "advertiser": {
+            "name": "Volta Coffee",
+            "legalName": "Volta Coffee SpA",
+            "logoUrl": "https://cdn.admoai.com/media/volta-logo.png"
+          },
+          "template": {
+            "key": "save_to_wallet",
+            "style": "default"
+          },
+          "tracking": {
+            "impressions": [
+              {
+                "key": "default",
+                "url": "https://api.admoai.com/v1/tracking?e=tok.save_to_wallet.full.impression"
+              }
+            ],
+            "clicks": [
+              {
+                "key": "default",
+                "url": "https://api.admoai.com/v1/tracking?e=tok.save_to_wallet.full.click"
+              }
+            ],
+            "custom": []
+          },
+          "metadata": {
+            "adId": "ad_01JDK3M7V2Q9R4T6W8Y0WPAD02",
+            "creativeId": "creative_01JDK3M7V2Q9R4T6W8Y0WPCR02",
+            "advertiserId": "advertiser_01JDH315KXW0FP82VY8WMV97YE",
+            "placementId": "placement_01JDGX7Z9JHJR8PN9HZJPDNFWA",
+            "templateId": "template_01K5P0NS0RED91NST4ND4RD009",
+            "priority": "standard",
+            "language": "en",
+            "format": "native",
+            "effectiveStandardFormatKey": "save_to_wallet",
+            "effectiveStandardFormatVersion": 1,
+            "templateSource": "admoai_standard"
+          }
+        }
+      ]
+    }
+  ],
+  "errors": null,
+  "warnings": null
+}
