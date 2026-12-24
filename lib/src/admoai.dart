@@ -546,6 +546,27 @@ class AdMoai {
   bool get preferenceCollectorEnabled =>
       _preferenceCollectorEnabled && !_knownUnableToHost;
 
+  bool _saveToWalletEnabled = false;
+
+  /// The Save to Wallet API-version warning is said once per instance.
+  bool _walletApiVersionWarned = false;
+
+  /// Declares that the app shows Save to Wallet ads. Until it is called, the
+  /// engine never sends one. The ad is an ordinary creative: on a tap, open its
+  /// `destination_url` exactly as received, in the system browser, and fire the
+  /// creative's click. It needs no wallet code, no permission and no value
+  /// provider, and leaves [enableInteractiveExperiences] and
+  /// [enablePreferenceCollector] as they are. These ads are served only on API
+  /// version 2025-11-01.
+  void enableSaveToWallet() => _saveToWalletEnabled = true;
+
+  /// Withdraws [enableSaveToWallet]: the next request no longer lists it.
+  void disableSaveToWallet() => _saveToWalletEnabled = false;
+
+  /// Whether the app declared Save to Wallet ads with [enableSaveToWallet] and
+  /// has not withdrawn it. Any device can show them.
+  bool get saveToWalletEnabled => _saveToWalletEnabled;
+
   final LeadFormRegistry _leadForms = LeadFormRegistry();
 
   /// Test seam: the native surface each controller drives (null = the real one).
@@ -698,19 +719,20 @@ class AdMoai {
     }
   }
 
-  /// The request extension for an opted-in app, or `null` (field omitted). Reads
+  /// The request extension for an app that declared something, or `null` (field
+  /// omitted). The forms need a secure form view; Save to Wallet does not. Reads
   /// only the keys. A provider that throws advertises support with no keys; the
   /// exception is not logged because it could carry user data.
   ///
   /// Lead forms alone send today's object, with no `supportedTypes`. Once the
-  /// app declared surveys the object lists every type it opens; a survey-only
-  /// app lists surveys alone and offers no keys.
+  /// app declared anything else the object lists every type it shows; an app
+  /// without lead forms offers no keys.
   InteractiveExperienceCapability? _interactiveExperienceCapability() {
-    final provider = _leadFormValueProvider;
-    if ((provider == null && !_preferenceCollectorEnabled) ||
-        !_canHostInteractiveExperience) {
-      return null;
-    }
+    final provider =
+        _canHostInteractiveExperience ? _leadFormValueProvider : null;
+    final surveys =
+        _preferenceCollectorEnabled && _canHostInteractiveExperience;
+    if (provider == null && !surveys && !_saveToWalletEnabled) return null;
     Set<StandardAttributeKey> keys = const <StandardAttributeKey>{};
     if (provider != null) {
       try {
@@ -723,17 +745,18 @@ class AdMoai {
     }
     return InteractiveExperienceCapability(
       availableAttributeKeys: keys,
-      supportedTypes: _preferenceCollectorEnabled
+      supportedTypes: surveys || _saveToWalletEnabled
           ? [
               if (provider != null) FormExperienceType.leadGeneration,
-              FormExperienceType.preferenceCollector,
+              if (surveys) FormExperienceType.preferenceCollector,
+              if (_saveToWalletEnabled) FormExperienceType.saveToWallet,
             ]
           : null,
     );
   }
 
-  /// Lead Generation ads and surveys are served on API version 2025-11-01
-  /// only: with no [SDKConfig.apiVersion], or an older one, the engine ignores
+  /// Lead Generation ads, surveys and Save to Wallet ads are served on API
+  /// version 2025-11-01 only: with no [SDKConfig.apiVersion], or an older one, the engine ignores
   /// the declaration. Warn during integration, in the iOS and Android SDKs'
   /// words.
   void _warnIfInteractiveExperienceWithoutApiVersion() {
@@ -752,9 +775,17 @@ class AdMoai {
         'only; this request declares surveys but will not be served one.',
       );
     }
+    if (_saveToWalletEnabled && !_walletApiVersionWarned) {
+      _walletApiVersionWarned = true;
+      config.logger.warning(
+        'Save to Wallet ads are served on apiVersion "2025-11-01" only; '
+        'this request declares support but will not be served one.',
+      );
+    }
   }
 
-  /// The first API version that serves Lead Generation ads and surveys.
+  /// The first API version that serves Lead Generation ads, surveys and Save to
+  /// Wallet ads.
   static const String _formsApiVersion = '2025-11-01';
 
   // Tracking

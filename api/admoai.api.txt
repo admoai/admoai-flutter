@@ -50,10 +50,12 @@ AdMoai.createRequestBuilder  method() -> DecisionRequestBuilder
 AdMoai.deviceConfig  field: DeviceConfig (read/write)
 AdMoai.disableInteractiveExperiences  method() -> void
 AdMoai.disablePreferenceCollector  method() -> void
+AdMoai.disableSaveToWallet  method() -> void
 AdMoai.dispose  method() -> void
 AdMoai.disposeAllLeadForms  method() -> void
 AdMoai.enableInteractiveExperiences  method(LeadFormValueProvider provider) -> void
 AdMoai.enablePreferenceCollector  method() -> void
+AdMoai.enableSaveToWallet  method() -> void
 AdMoai.fireAssetTap  method(Tracking tracking) -> void
 AdMoai.fireClick  method(Tracking tracking, {String key}) -> void
 AdMoai.fireClose  method(Tracking tracking) -> void
@@ -73,6 +75,7 @@ AdMoai.preferenceCollectorEnabled  field: bool (read)
 AdMoai.requestAds  method(DecisionRequest request) -> Future<APIResponse<List<Decision>>>
 AdMoai.resetAppConfig  method() -> Future<void>
 AdMoai.resetDeviceConfig  method() -> Future<void>
+AdMoai.saveToWalletEnabled  field: bool (read)
 AdMoai.secureSurfaceAvailableForTesting  static field: bool Function()? (write)
 AdMoai.setAppConfig  method({String? name, String? version, String? buildNumber, String? identifier, String? language}) -> void
 AdMoai.setDeviceConfig  method({String? id, String? model, String? manufacturer, String? os, String? osVersion, String? timezone, String? language, String? carrier, DeviceCategory? category}) -> void
@@ -355,6 +358,7 @@ FormExperienceType.fromWire  static method(Object? value) -> FormExperienceType?
 FormExperienceType.known  static field: List<FormExperienceType> (read)
 FormExperienceType.leadGeneration  static field: FormExperienceType (read)
 FormExperienceType.preferenceCollector  static field: FormExperienceType (read)
+FormExperienceType.saveToWallet  static field: FormExperienceType (read)
 FormExperienceType.wireName  field: String (read)
 Format  type : Enum
 Format.native  static field: Format (read)
