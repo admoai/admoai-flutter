@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
+import 'e2e/manifest_runner.dart' show supportedSchemaVersions;
+
 /// The shared cross-SDK scenario manifest is vendored from adhub's `@admoai/sdk-scenarios`
 /// package (admoai/adhub#4158). Which version, and that the bytes are exactly that version, is
 /// CI's "Scenario manifest" job (`.github/scripts/scenarios.sh check`); it replaced the SHA-256
@@ -51,14 +53,14 @@ void main() {
     }
   });
 
-  /// `schemaVersion` 2 added `fixtureScenarios` (3 added their `slideTracking`, 4 the live standard-format keys, 5 the live Carousel keys, 6 request.device and list values in request.custom, 7 request.interactiveExperience, 8 expect.creative.interactiveExperience, 9 latencyPair, 10 request.interactiveExperience.supportedTypes, 11 a type-only expect.creative.interactiveExperience); the live runner refuses any other version and
-  /// fixture_scenarios_test.dart interprets them, so both are pinned here against the vendored copy.
+  /// `schemaVersion` 2 added `fixtureScenarios` (3 added their `slideTracking`, 4 the live standard-format keys, 5 the live Carousel keys, 6 request.device and list values in request.custom, 7 request.interactiveExperience, 8 expect.creative.interactiveExperience, 9 latencyPair, 10 request.interactiveExperience.supportedTypes, 11 a type-only expect.creative.interactiveExperience); the live runner
+  /// refuses a version it does not declare, so a vendored copy it cannot execute fails here.
   test('the fixture scenarios are structurally valid', () {
     final root = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
     expect(
       root['schemaVersion'],
-      equals(11),
-      reason: 'this SDK vendors a schemaVersion 11 manifest',
+      isIn(supportedSchemaVersions),
+      reason: 'teach the runner the new version before vendoring it',
     );
 
     final fixtureScenarios =
