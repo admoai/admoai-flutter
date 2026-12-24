@@ -3765,7 +3765,7 @@ Call `sdk.enableSaveToWallet()` once, after `AdMoai.initialize`.
 |---|---|---|
 | `image` | image | Yes |
 | `destination_url` | url | Yes |
-| `logo` | image | No |
+| `brand_logo` | image | No |
 | `headline` | text | No |
 | `supporting_text` | text | No |
 | `cta_text` | text | No |
@@ -3850,7 +3850,7 @@ class _SaveToWalletAdState extends State<SaveToWalletAd> {
   Widget build(BuildContext context) {
     final image = _text('image'), link = _text('destination_url');
     if (image == null || link == null) return const SizedBox.shrink();
-    final logo = _text('logo');                              // hide when null
+    final logo = _text('brand_logo');                        // hide when null
     final headline = _text('headline');
     final body = _text('supporting_text');
     final cta = _text('cta_text');
