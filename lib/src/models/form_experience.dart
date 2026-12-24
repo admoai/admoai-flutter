@@ -20,7 +20,13 @@ final class FormExperienceType {
   static const FormExperienceType preferenceCollector =
       FormExperienceType._('preference_collector');
 
-  /// Every type this SDK version can open, in request order.
+  /// A Save to Wallet ad (`save_to_wallet`). Declared by the app like the types
+  /// above, but never a form: the ad is an ordinary creative, and the app opens
+  /// its `destination_url` in the browser.
+  static const FormExperienceType saveToWallet =
+      FormExperienceType._('save_to_wallet');
+
+  /// Every type of form this SDK version can open, in request order.
   static const List<FormExperienceType> known = [
     leadGeneration,
     preferenceCollector,
@@ -31,7 +37,7 @@ final class FormExperienceType {
 
   const FormExperienceType._(this.wireName);
 
-  /// Exact match on [wireName]; an unknown name or `null` is `null`. Never
+  /// Exact match on the [wireName] of a form; an unknown name or `null` is `null`. Never
   /// throws.
   static FormExperienceType? fromWire(Object? value) {
     for (final type in known) {

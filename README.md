@@ -22,6 +22,7 @@ AdMoai Flutter SDK is a cross-platform advertising solution that enables seamles
   renders nothing and never infers that a pin was seen, so the measurement contract is
   yours to honour
 - **Lead Generation** - A native creative that opens a hosted lead form in an SDK-owned secure web view; read [Lead Generation forms](#lead-generation-forms) (requires `apiVersion: "2025-11-01"`)
+- **Save to Wallet** - A native creative whose tap leads to a pass for the viewer's phone wallet, with no wallet code in your app; read [Save to Wallet](#save-to-wallet) (declare it first; requires `apiVersion: "2025-11-01"`)
 - **Rich Targeting** - Geo, current-location, destination, and custom key-value targeting
 - **GDPR Compliance** - Built-in user consent management
 - **Event Tracking** - Impressions, clicks, video quartiles, Carousel slide views and swipes (manual and automatic), and custom events
@@ -2593,7 +2594,7 @@ Do not:
 
 ## Admoai standard formats
 
-Admoai defines six standard ad formats. Each has a fixed set of content keys and a fixed set of
+Admoai defines seven standard ad formats. Each has a fixed set of content keys and a fixed set of
 tracking events. The decision response tells your app what to show; your app draws it and reports
 what the user did. **The SDK draws none of them**: it decodes the response and gives you the
 tracking helpers.
@@ -2606,6 +2607,7 @@ tracking helpers.
 | Branded Assets | `branded_assets` | A transparent branded image, for example a vehicle marker on a map. | [Branded Assets](#branded-assets) |
 | Standard Video | `standard_video` | A video with a poster image and playback tracking. | [Standard Video](#standard-video) |
 | Sponsored Pin Locations | `sponsored_pin_location` | An advertiser's real places, shown as pins on your map. | [Sponsored Pin Locations](#sponsored-pin-locations) |
+| Save to Wallet | `save_to_wallet` | A native creative whose tap leads to a pass the viewer can keep in their phone's wallet. Served only after your app declares it. | [Save to Wallet](#save-to-wallet) |
 
 An operator can also create a template **based on** a standard and add fields of their own. See
 [Templates based on a standard](#templates-based-on-a-standard).
@@ -2644,6 +2646,7 @@ Widget? adFor(Creative creative) {
     case 'branded_assets':         return renderBrandedAsset(creative);
     case 'standard_video':         return StandardVideoAd(creative: creative, sdk: sdk);
     case 'sponsored_pin_location': return renderPins(creative);
+    case 'save_to_wallet':         return SaveToWalletAd(creative: creative, sdk: sdk);
     default:                       return renderExistingWay(creative); // absent, or a value this app does not know
   }
 }
@@ -2716,6 +2719,7 @@ the ad is really on screen.
 | Branded Assets | `fireImpression`, `fireAssetTap`, `fireClick` | `fireClick` for a tap that opens nothing |
 | Standard Video | `fireImpression`, `fireVideoEvent`, `fireClick` | a skip event, `fireClick` without a destination |
 | Sponsored Pin Locations | see [Sponsored Pin Locations](#sponsored-pin-locations) | |
+| Save to Wallet | `fireImpression`, `fireClick` | anything about the pass itself: Admoai counts the saves |
 
 The SDK never fires anything on its own.
 
@@ -3734,6 +3738,142 @@ class _StandardVideoAdState extends State<StandardVideoAd> {
   }
 }
 ```
+
+## Save to Wallet
+
+A Save to Wallet ad is an ordinary native creative whose tap leads to a pass, such as a voucher, that
+the viewer can keep in the wallet of their phone. The format key is `save_to_wallet`. It needs
+`apiVersion: "2025-11-01"`, and your app must declare that it shows these ads.
+
+**There is no wallet code in the SDK or in your app**: no wallet package, entitlement or permission.
+Your app draws the creative and opens one link in the system browser. Admoai prepares the pass, and
+counts who saved it: your app reports nothing about it.
+
+### Step 1: declare it
+
+Call `sdk.enableSaveToWallet()` once, after `AdMoai.initialize`.
+
+- Without the declaration, this app is never served a Save to Wallet ad; the placement's other ads
+  serve as usual. Updating the SDK alone never declares it.
+- `sdk.saveToWalletEnabled` reads it back, and `sdk.disableSaveToWallet()` withdraws it.
+- It is separate from the Lead Generation and survey declarations. Declare any of them, or all.
+- The request then lists `save_to_wallet` in `interactiveExperience.supportedTypes`.
+
+### Step 2: draw the creative
+
+| Key | Type | Always sent |
+|---|---|---|
+| `image` | image | Yes |
+| `destination_url` | url | Yes |
+| `brand_logo` | image | No |
+| `headline` | text | No |
+| `supporting_text` | text | No |
+| `cta_text` | text | No |
+
+`creative.template?.style` is `default`. Hide any element whose key is absent.
+
+### Step 3: open the link in the system browser
+
+| Event | When | Call |
+|---|---|---|
+| Impression | The ad is on screen. | `sdk.fireImpression(creative.tracking)` |
+| Click | The user taps and the link opens. | `sdk.fireClick(creative.tracking)` |
+
+`destination_url` is a private link, made for this viewer and this response:
+
+- **Open it exactly as received, including the part after `#`.** Without that part no pass can be saved.
+- **Open it in the system browser**, with `LaunchMode.externalApplication`. The default mode of
+  `launchUrl` opens a web page inside your app on iOS, and a `WebView` cannot hand a pass to the wallet.
+- **Only when the user taps.** Do not load, preview or check it beforehand.
+- **Do not log it, store it or send it anywhere**, and add nothing to it.
+- **It expires.** Show the creative of a recent response; do not keep one to show another day.
+
+```dart
+import 'package:admoai/admoai.dart';
+import 'package:flutter/widgets.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+/// Once, after `AdMoai.initialize`.
+void declareSaveToWallet(AdMoai sdk) => sdk.enableSaveToWallet();
+
+class SaveToWalletAd extends StatefulWidget {
+  const SaveToWalletAd({super.key, required this.creative, required this.sdk});
+  final Creative creative;
+  final AdMoai sdk;
+
+  @override
+  State<SaveToWalletAd> createState() => _SaveToWalletAdState();
+}
+
+class _SaveToWalletAdState extends State<SaveToWalletAd> {
+  String? _impressionFor;
+
+  String? _text(String key) {
+    final value = widget.creative.contents.getContent(key)?.value;
+    return value is String && value.isNotEmpty ? value : null;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _reportWhenShown();
+  }
+
+  @override
+  void didUpdateWidget(SaveToWalletAd oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _reportWhenShown();                                      // a new ad in the same widget
+  }
+
+  // Replace the post-frame callback with your own visibility rule.
+  void _reportWhenShown() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _text('image') == null || _text('destination_url') == null) return;
+      final tracking = widget.creative.tracking;
+      final served = tracking.impressions?.firstOrNull?.url ?? ''; // new with every response
+      if (_impressionFor == served) return;                  // once for each served ad
+      _impressionFor = served;
+      widget.sdk.fireImpression(tracking);
+    });
+  }
+
+  Future<void> _open(String link) async {
+    final creative = widget.creative, sdk = widget.sdk;      // this ad, even if the parent swaps it
+    final opened = await launchUrl(
+      Uri.parse(link),
+      mode: LaunchMode.externalApplication,                  // the system browser
+    );
+    if (opened) sdk.fireClick(creative.tracking);            // only when it opened
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final image = _text('image'), link = _text('destination_url');
+    if (image == null || link == null) return const SizedBox.shrink();
+    final logo = _text('brand_logo');                        // hide when null
+    final headline = _text('headline');
+    final body = _text('supporting_text');
+    final cta = _text('cta_text');
+
+    return GestureDetector(
+      onTap: () => _open(link),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Image.network(image, height: 220, width: double.infinity, fit: BoxFit.cover),
+        if (logo != null) Image.network(logo, height: 24),
+        if (headline != null) Text(headline),
+        if (body != null) Text(body),
+        if (cta != null) Text(cta),
+      ]),
+    );
+  }
+}
+```
+
+What the viewer sees after the tap: the browser opens a short Admoai page, and then the pass. If the
+pass is no longer available, that page says so. Your app does nothing in either case.
+
+In a [Journey](#journey-ads), this ad is a screen like any other: ask for the next one with the same
+`sessionId` when your activity moves on, whether or not the viewer saved the pass.
 
 ## Templates based on a standard
 

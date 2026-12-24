@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
 # Compiles every Dart snippet of the README's form sections ("Lead Generation
-# forms" and, when present, "Preference Collector surveys") and of its Carousel
+# forms" and, when present, "Preference Collector surveys" and "Save to Wallet")
+# and of its Carousel
 # guide ("Carousel", once its heading is followed by the line
 # "<!-- Every Dart listing in this section is compiled by"), each as its own
 # library, against this checkout, so a documented call that does not exist (or a
@@ -54,7 +55,7 @@ lines = open(readme, encoding="utf-8").read().split("\n")
 count, block, first = 0, None, 0
 compiled_marker = "<!-- Every Dart listing in this section is compiled by"
 current = "--from" not in sys.argv[3:]
-for title in ("## Lead Generation forms", "## Preference Collector surveys", "## Carousel"):
+for title in ("## Lead Generation forms", "## Preference Collector surveys", "## Save to Wallet", "## Carousel"):
     start = next((i for i, l in enumerate(lines) if l == title), None)
     if start is None:
         if title == "## Lead Generation forms":

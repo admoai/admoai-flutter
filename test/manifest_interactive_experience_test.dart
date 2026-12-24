@@ -130,14 +130,14 @@ void main() {
     expect(_json(body).containsKey('interactiveExperience'), isFalse);
   });
 
-  test('schemaVersion 6 to 12 is accepted and 13 refused', () {
-    for (final v in [6, 7, 8, 9, 10, 11, 12]) {
+  test('schemaVersion 6 to 13 is accepted and 14 refused', () {
+    for (final v in [6, 7, 8, 9, 10, 11, 12, 13]) {
       expect(() => requireSupportedSchemaVersion(v), returnsNormally);
     }
     expect(() => requireSupportedSchemaVersion(5), throwsStateError);
-    expect(() => requireSupportedSchemaVersion(13), throwsStateError);
+    expect(() => requireSupportedSchemaVersion(14), throwsStateError);
     try {
-      requireSupportedSchemaVersion(13);
+      requireSupportedSchemaVersion(14);
     } on StateError catch (e) {
       expect(e.message, contains('supportedTypes'));
     }
@@ -180,6 +180,16 @@ void main() {
         'availableAttributeKeys': ['fullName', 'email', 'phone'],
         'supportedTypes': ['lead_generation', 'preference_collector'],
       });
+    });
+
+    test('save_to_wallet is declared through its own opt-in, with no keys', () {
+      const ie = {
+        'supported': true,
+        'availableAttributeKeys': <String>[],
+        'supportedTypes': ['save_to_wallet'],
+      };
+      final sent = bodyFor({...ie1, 'interactiveExperience': ie});
+      expect(_json(sent)['interactiveExperience'], ie);
     });
 
     test('an unknown or empty type list fails with an interpreter error', () {
