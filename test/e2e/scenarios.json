@@ -3742,6 +3742,65 @@
       }
     },
     {
+      "id": "SW10",
+      "title": "a Journey passes over an optional Save to Wallet screen without a pass and serves the next one with its link",
+      "comment": "Live runs need the `sdk_wallet_journey` placement of the mock seed and SW6's engine prerequisites. The first stage's pass was never published and the stage is optional; the second's is published. Each screen owns its pass, and `destination_url` is written by Admoai as in SW6.",
+      "request": {
+        "apiVersion": "2025-11-01",
+        "placements": [
+          {
+            "key": "sdk_wallet_journey"
+          }
+        ],
+        "session": "auto",
+        "journeyOpt": "in",
+        "interactiveExperience": {
+          "supported": true,
+          "availableAttributeKeys": [],
+          "supportedTypes": [
+            "save_to_wallet"
+          ]
+        }
+      },
+      "expect": {
+        "outcome": "served",
+        "decisions": 1,
+        "creative": {
+          "journey": true,
+          "journeyStageKey": "pass_ready",
+          "templateKey": "save_to_wallet",
+          "contentKeys": [
+            "image",
+            "brand_logo",
+            "headline",
+            "supporting_text",
+            "cta_text",
+            "destination_url"
+          ],
+          "interactiveExperience": false
+        }
+      }
+    },
+    {
+      "id": "SW11",
+      "title": "a Journey does not start at a Save to Wallet screen for an app that does not declare the format",
+      "comment": "Same placement and engine prerequisites as SW10. The request gets ordinary ads and no Journey starts; this placement has no ordinary ad, so nothing is served.",
+      "request": {
+        "apiVersion": "2025-11-01",
+        "placements": [
+          {
+            "key": "sdk_wallet_journey"
+          }
+        ],
+        "session": "auto",
+        "journeyOpt": "in"
+      },
+      "expect": {
+        "outcome": "noAd",
+        "decisions": 1
+      }
+    },
+    {
       "id": "BAL1",
       "title": "a paid ad is not served once its advertiser has spent its whole deposit on Journeys",
       "comment": "From 2025-11-01 an advertiser's balance is its deposits minus its standard-ad spend minus its Journey spend. The placement's only ad is paid and its advertiser deposited exactly what its Journey has spent; 2025-01-01 keeps ignoring Journey spend on purpose.",
