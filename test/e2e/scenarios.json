@@ -526,7 +526,7 @@
     },
     {
       "id": "Z2",
-      "title": "omitting the version header still serves (engine falls back to the oldest active version)",
+      "title": "omitting the version header still serves (the engine falls back to its default version, 2025-11-01)",
       "request": {
         "placements": [
           {
@@ -706,7 +706,7 @@
     },
     {
       "id": "SP8",
-      "title": "on the older API version the ad still serves, silently carrying no pins — the failure an integrator must recognise",
+      "title": "with no version header the engine's default (2025-11-01) returns the campaign's own shops, nearest first",
       "request": {
         "apiVersion": "none",
         "placements": [
@@ -723,8 +723,25 @@
       "expect": {
         "outcome": "served",
         "creative": {
-          "matchedPointsNone": true
+          "matchedPointsAtLeast": 2,
+          "matchedPointsNearestFirst": true,
+          "matchedPointsWellFormed": true
         }
+      }
+    },
+    {
+      "id": "SP17",
+      "title": "with no version header and no distance search a Sponsored Pin campaign does not serve: the engine's default (2025-11-01) needs the search, as SP7 does on 2025-11-01",
+      "request": {
+        "apiVersion": "none",
+        "placements": [
+          {
+            "key": "poi"
+          }
+        ]
+      },
+      "expect": {
+        "outcome": "noAd"
       }
     },
     {
@@ -2574,6 +2591,68 @@
       }
     },
     {
+      "id": "ST26",
+      "title": "with no version header the engine's default (2025-11-01) serves a Carousel with its slides in order, as ST13 does",
+      "request": {
+        "apiVersion": "none",
+        "placements": [
+          {
+            "key": "sdk_st_carousel_min"
+          }
+        ]
+      },
+      "expect": {
+        "outcome": "served",
+        "decisions": 1,
+        "creative": {
+          "journey": false,
+          "templateKey": "carousel",
+          "contentKeys": [],
+          "clickKeys": [],
+          "metadata": {
+            "effectiveStandardFormatKey": "carousel",
+            "effectiveStandardFormatVersion": 1,
+            "templateSource": "admoai_standard",
+            "assetContext": null
+          },
+          "slides": [
+            {
+              "slideId": "slide_01KJ4733ST0000000000SD1001",
+              "position": 1,
+              "contentKeys": [
+                "image",
+                "destination_url"
+              ],
+              "viewKeys": [
+                "slide_auto_swipe",
+                "slide_swipe",
+                "slide_view"
+              ],
+              "clickKeys": [
+                "default"
+              ]
+            },
+            {
+              "slideId": "slide_01KJ4733ST0000000000SD1002",
+              "position": 2,
+              "contentKeys": [
+                "image",
+                "destination_url"
+              ],
+              "viewKeys": [
+                "slide_auto_swipe",
+                "slide_swipe",
+                "slide_view"
+              ],
+              "clickKeys": [
+                "default"
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
       "id": "ST27",
       "title": "an automatic move to a slide sends its pending view, then its automatic swipe once, and the engine accepts them",
       "comment": "The app's own timer advanced the carousel to slide 2: the app makes the SDK's slide-change call with `automatic`. The slide's slide_view goes first when it was not sent yet; then slide_auto_swipe, once, and never slide_swipe, so reporting keeps the user's moves and the automatic ones apart (#8472). Slide 1 was reported shown with slideView when the carousel appeared.",
@@ -2835,7 +2914,7 @@
     },
     {
       "id": "AS1",
-      "title": "a Standard audience value the Ad targets serves it with no version header (the engine's default route)",
+      "title": "a Standard audience value the Ad targets serves it with no version header (the engine's default, 2025-11-01)",
       "request": {
         "apiVersion": "none",
         "placements": [
@@ -3336,7 +3415,7 @@
     },
     {
       "id": "AS20",
-      "title": "a device carrier and category change nothing with no version header: the Ad is still served",
+      "title": "a device carrier and category change nothing with no version header (the engine's default, 2025-11-01): the Ad is still served",
       "request": {
         "apiVersion": "none",
         "placements": [
@@ -3362,7 +3441,7 @@
     },
     {
       "id": "AS21",
-      "title": "a publisher segment the Ad targets serves it with no version header",
+      "title": "a publisher segment the Ad targets serves it with no version header (the engine's default, 2025-11-01)",
       "request": {
         "apiVersion": "none",
         "placements": [
@@ -3412,7 +3491,7 @@
     },
     {
       "id": "AS23",
-      "title": "a documented spelling of a Standard value (\"non-binary\" for gender) is accepted with no version header and the targeted Ad serves",
+      "title": "a documented spelling of a Standard value (\"non-binary\" for gender) is accepted with no version header (the engine's default, 2025-11-01) and the targeted Ad serves",
       "request": {
         "apiVersion": "none",
         "placements": [
