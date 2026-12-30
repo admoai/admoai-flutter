@@ -177,6 +177,65 @@ see [Journey Ads](#journey-ads)) and `httpClient` (a custom
 
 ---
 
+## API version
+
+`apiVersion` in `SDKConfig` chooses which version of the decision API answers your app. It is
+optional. When you set it, the SDK sends it as a version header with every request; when you do not,
+the SDK sends no version and the engine answers with its default version.
+
+**From 4 January 2027 the default version is `2025-11-01`.** An app that sets no `apiVersion` then
+gets what an app that sets `2025-11-01` gets.
+
+| What your app sets | What answers it |
+|---|---|
+| `apiVersion` `"2025-11-01"` (recommended) | `2025-11-01`, as before |
+| `apiVersion` `"2025-01-01"` | `2025-01-01`, as before, until that version is retired. A retired version answers HTTP 410, so plan to move to `2025-11-01` |
+| no `apiVersion` | `2025-11-01` from 4 January 2027; `2025-01-01` before |
+
+Setting `"2025-11-01"` is still the safest choice: your app keeps the same answers whatever the
+default is.
+
+### What changes for an app that sets no `apiVersion`
+
+From 4 January 2027 such an app can see these differences:
+
+- **A placement asked without `format` can be answered by any format.** Before, it got native ads
+  only. Now it can get a video (JSON, VAST tag or VAST XML), a Carousel or another Admoai standard
+  format. Lead Generation forms and Preference Collector surveys still come only to an app that
+  declares it can open them. If your app renders native ads only, ask for native, as in the example
+  below.
+- **A Carousel comes with its slides**, as one `group` content entry with tracking for each slide
+  (see [Carousel](#carousel)). Before, it came without its slides, or not at all.
+- **A Sponsored Pin ad needs a distance search.** A request with no distance search gets no Sponsored
+  Pin ad: another ad can win the slot, or no ad comes back. A request with one gets the campaign's
+  pins (see [Sponsored Pin Locations](#sponsored-pin-locations)).
+- **Destination and point-of-interest targeting apply.** An ad targeted only by a destination or a
+  point of interest serves only to requests that match it. Before, it served to every request.
+- **An ad whose third-party trackers cannot be used is not served,** and its slot comes back empty.
+  The trackers of an ad that is served are fired by the SDK for you (see
+  [Third-party Event Trackers](#third-party-event-trackers-automatic)).
+- **A malformed destination or distance in the targeting is refused** with HTTP 422, so the call
+  returns an error instead of ads. Before, both were ignored.
+- **A request with a `sessionId` can be answered by a Journey Ad**, or get no ad (see
+  [Journey Ads](#journey-ads)). A request without one is not affected.
+- **Responses carry more fields**, such as `delivery`, `vast`, video tracking events, third-party
+  trackers and more metadata. The SDK reads them; your app needs no change.
+
+Example: pin the version, and ask for native ads on a placement that renders only native ads.
+
+```dart
+final sdk = await AdMoai.initialize(
+  config: SDKConfig(
+    baseUrl: "https://api.admoai.com",
+    apiVersion: "2025-11-01", // the same answers before and after 4 January 2027
+  ),
+);
+
+final request = sdk.createRequestBuilder()
+    .addPlacement(key: "home", format: Format.native) // native only: no video, no Carousel
+    .build();
+```
+
 ## Video Ad Support
 
 The SDK supports three video delivery methods:
@@ -409,7 +468,8 @@ walks the user through an ordered set of **stages**, keeps progress against the
 `sessionId` you supply, and suppresses competing ads on the placements it owns
 until the journey ends.
 
-> **Requires `apiVersion: "2025-11-01"` or later.** Without it the engine
+> **Requires `2025-11-01` or later**: set `apiVersion: "2025-11-01"`, or leave it
+> unset from 4 January 2027, when the engine's default is `2025-11-01`. On `2025-01-01` the engine
 > **silently** ignores the Journey fields and serves normal ads — no error, no
 > empty response. The SDK logs a warning if you send Journey context without an
 > `apiVersion`. Journey fields are fully additive, so existing integrations keep
@@ -753,7 +813,7 @@ resume the one it closed.
 | Omitting `journeyOpt` to mean "no journeys" | Permissive — journeys still serve, and an active one continues | Send `JourneyOpt.optOut` explicitly |
 | Expecting opt-out to pause a journey | The instance is **closed**; a later opt-in starts a brand-new one | Treat opt-out as terminal |
 | Sending `JourneyOpt.optOut`, then omitting `journeyOpt` to re-enable | A stored opt-out persists, so journeys stay off for that session | Send `JourneyOpt.optIn` explicitly to re-consent |
-| Missing or older `apiVersion` | Journey fields are ignored silently, and completions do not record | Set `2025-11-01` |
+| `apiVersion` set to `2025-01-01` | Journey fields are ignored silently, and completions do not record | Set `2025-11-01` |
 | Not firing the `custom_event` completion beacon | The journey never completes and CPT never bills | Fire it once when the agreed action happens |
 | Hard-coding the completion key | The key is campaign-specific; a wrong key fires **nothing** and only logs a warning | Read it from `creative.tracking``.completions` |
 | Firing a completion on a `final_stage` deal | Nothing to fire; the call is a no-op | Check `isJourneyCompletion` and fire only the impression |
@@ -993,10 +1053,11 @@ final sdk = await AdMoai.initialize(
 );
 ```
 
-**Without `apiVersion` set to `2025-11-01`, no pins come back at all.** The decision API is
-versioned by header; a request that omits it falls back to the older default, which has no concept
-of Matched Points. The response is a perfectly ordinary, perfectly empty-of-pins ad — no error, no
-warning. If `matchedPoints` is always empty, check this first.
+**On `2025-01-01`, no pins come back at all.** The decision API is versioned by header, and
+`2025-01-01` has no concept of Matched Points: the response is a perfectly ordinary, perfectly
+empty-of-pins ad — no error, no warning. If `matchedPoints` is always empty, check this first. A
+request with no `apiVersion` gets the engine's default version, `2025-11-01` from 4 January 2027
+(see [API version](#api-version)).
 
 ### Asking for pins
 
@@ -1275,7 +1336,7 @@ impression — the stage's own impression event is, exactly as for every other s
 
 | Mistake | Consequence | Do this instead |
 |---|---|---|
-| No `apiVersion`, or an older one | No pins ever come back; the response looks like an ordinary ad | Set `2025-11-01` |
+| `apiVersion` set to `2025-01-01` | No pins ever come back; the response looks like an ordinary ad | Set `2025-11-01` |
 | Reporting a view when the response arrives | Views for pins nobody saw; the advertiser's numbers describe nothing | Report from your map's visibility signal |
 | Reporting a view when a marker is added | Same, including pins inside a collapsed cluster or off screen | Check the pin is genuinely on screen |
 | Re-reporting a view on every camera idle | One render inflates to dozens of views | Keep a per-render set of already-reported ids |
@@ -1397,7 +1458,7 @@ READMEs. Behaviour is the same in all three; differences are named where they ex
 |---|---|
 | Package | `admoai: ^0.9.0` in `pubspec.yaml` (0.9.0 is the first version with Lead Generation forms) |
 | Import | `import 'package:admoai/admoai.dart';` |
-| API version | `SDKConfig(apiVersion: '2025-11-01')`, or later. Without it the engine serves no Lead Generation ads, and the SDK logs a warning when you opt in without one or with an older one |
+| API version | `SDKConfig(apiVersion: '2025-11-01')`, or later. On `2025-01-01` the engine serves no Lead Generation ads, and the SDK logs a warning when you opt in without one or with an older one |
 | Flutter / Dart | Flutter 3.27 or later, Dart 3.6 or later |
 | iOS | iOS 14 or later. The pod declares `platform :ios, '14.0'`: set `platform :ios, '14.0'` (or later) in your `ios/Podfile` and the Runner target's deployment target (`IPHONEOS_DEPLOYMENT_TARGET`) to 14.0 or later |
 | Android | `minSdk 21`, `compileSdk 35`. The SDK adds `androidx.webkit:webkit:1.12.1` |
@@ -2174,7 +2235,7 @@ READMEs.
 | Need | Value |
 |---|---|
 | Package | `admoai: ^0.11.0` (the first version with surveys) |
-| API version | `SDKConfig(apiVersion: '2025-11-01')`, or later. **Without it the engine serves no survey**, and the SDK logs a warning when you declare surveys without one or with an older one |
+| API version | `SDKConfig(apiVersion: '2025-11-01')`, or later. **On `2025-01-01` the engine serves no survey**, and the SDK logs a warning when you declare surveys without one or with an older one |
 | Everything else | As for Lead Generation forms: Flutter, iOS, Android, network permission, device and links |
 | Values | None. A survey never asks your app for a value; you need no `LeadFormValueProvider` |
 
@@ -2617,9 +2678,10 @@ An operator can also create a template **based on** a standard and add fields of
 - **SDK 0.7.0 or newer.** Older versions decode the response but do not expose the format metadata
   or the Carousel slides, and have no slide, expand, close or asset-tap helpers.
 - **`apiVersion: "2025-11-01"` in `SDKConfig`**, as in [Quick Start](#1-initialize-the-sdk). The SDK
-  sends the version header only when `apiVersion` is set. Without it the engine answers with its
-  default version: it skips standard-format campaigns (warning `10025`, so the placement returns no
-  ad from them) and serves a template based on a standard without its format metadata.
+  sends the version header only when `apiVersion` is set. Without it the engine answers with
+  its default version, `2025-11-01` from 4 January 2027 (see [API version](#api-version)). On
+  `2025-01-01` the engine skips standard-format campaigns (warning `10025`, so the placement returns
+  no ad from them) and serves a template based on a standard without its format metadata.
 - **`url_launcher`** (and `video_player` for Standard Video) in your own `pubspec.yaml`: the SDK
   opens nothing and plays nothing.
 
@@ -2843,7 +2905,8 @@ class _NativeDisplayAdState extends State<NativeDisplayAd> {
 
 A Carousel is one ad with two to ten slides. Each slide has its own image, destination and
 tracking. The format key is `carousel` (`creative.metadata?.effectiveStandardFormatKey`). Standard
-formats need `apiVersion: "2025-11-01"`; without it the engine skips them.
+formats need `2025-11-01`: set `apiVersion: "2025-11-01"`, or leave it unset from 4 January 2027;
+`2025-01-01` skips them.
 
 The SDK draws nothing. You render the slides with your own pager, and you tell the SDK four
 things: the Carousel appeared, a slide was shown first, the Carousel moved to another slide (and
