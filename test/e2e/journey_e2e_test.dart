@@ -31,6 +31,8 @@ library;
 //
 // See test/e2e/README.md for the design decisions and the SKIP-vs-FAIL contract.
 
+import 'dart:convert';
+
 import 'package:admoai/admoai.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:logging/logging.dart';
@@ -1125,6 +1127,51 @@ void trackingGroup() {
 // engine does not know is never counted, so a capped Journey is not started for
 // them, as for capped classic Ads (adhub#9927).
 // ────────────────────────────────────────────────────────────────────────────
+/// A probe the cap rules cannot refuse: a fresh session and a fresh user id
+/// with GDPR consent. When even it gets no Journey, the fixture is not seeded on
+/// this stack or Journeys are off, and the scenario is skipped. When it serves, a
+/// later no-Journey answer is the engine refusing the scenario's own request,
+/// and the scenario fails with what was sent and what came back.
+Future<void> requireFrequencyCapFixture(Driver driver, String placement) async {
+  final probe = await decide(
+    driver,
+    placements: [placement],
+    sessionId: freshSession('cap_probe'),
+    opt: JourneyOpt.optIn,
+    configure: (builder) => builder
+        .setUserId(freshUser('cap_probe'))
+        .setUserConsent(Consent(gdpr: true)),
+  );
+  final creative = probe.creativeFor(placement);
+  if (creative == null || !creative.isJourneyAd()) {
+    throw SkipScenario(
+      'the frequency-cap fixture is not seeded on "$placement", or Journeys '
+      'are off: a fresh user with GDPR consent got no Journey (is '
+      '`e2e_frequency_cap_journey` present?)',
+    );
+  }
+}
+
+/// What a refused request sent and what came back, warnings included (10019:
+/// no user id; 10021: location unknown, the no-consent case), for a FAIL.
+String refusal(Served served, String placement, String userId, String session) {
+  var warnings = 'none';
+  try {
+    final body = jsonDecode(served.rawBody ?? '');
+    final list = body is Map ? body['warnings'] : null;
+    if (list is List && list.isNotEmpty) {
+      warnings = list
+          .map((w) => w is Map ? '${w['code']} ${w['message']}' : '$w')
+          .join('; ');
+    }
+  } on FormatException {
+    warnings = 'unreadable body';
+  }
+  return 'sent user.id $userId, consent.gdpr true, session $session on '
+      '"$placement"; got no Journey (HTTP ${served.statusCode}); '
+      'warnings: $warnings';
+}
+
 void frequencyCapGroup() {
   scenario(
       report,
@@ -1132,6 +1179,7 @@ void frequencyCapGroup() {
       'new-entry capping gates deterministically at the '
           'configured amount', (notes) async {
     await withDriver((driver) async {
+      await requireFrequencyCapFixture(driver, freqCapPlacement);
       final userId = freshUser('e1');
       final admitted = <String>[];
 
@@ -1139,21 +1187,20 @@ void frequencyCapGroup() {
       // admission — the only thing the cap counts. Deterministic: it depends on
       // the count, not on wall-clock.
       for (var attempt = 1; attempt <= freqCapAmount + 1; attempt++) {
+        final sessionId = freshSession('e1_$attempt');
         final served = await decide(
           driver,
           placements: [freqCapPlacement],
-          sessionId: freshSession('e1_$attempt'),
+          sessionId: sessionId,
           opt: JourneyOpt.optIn,
           configure: (builder) =>
               builder.setUserId(userId).setUserConsent(Consent(gdpr: true)),
         );
         final creative = served.creativeFor(freqCapPlacement);
-        if (attempt == 1 && (creative == null || !creative.isJourneyAd())) {
-          throw SkipScenario(
-            'the seeded frequency-cap fixture did not serve on '
-            '"$freqCapPlacement" — is `e2e_frequency_cap_journey` present?',
-          );
-        }
+        check(
+            attempt != 1 || (creative != null && creative.isJourneyAd()),
+            'entry 1 within the cap starts a Journey: '
+            '${refusal(served, freqCapPlacement, userId, sessionId)}');
         if (creative != null && creative.isJourneyAd()) {
           admitted.add(creative.journeyInstanceId ?? '');
         }
@@ -1175,6 +1222,7 @@ void frequencyCapGroup() {
       'the cap never blocks continuation of an active '
           'instance', (notes) async {
     await withDriver((driver) async {
+      await requireFrequencyCapFixture(driver, freqCapPlacement);
       final userId = freshUser('e2');
       final liveSession = freshSession('e2_live');
 
@@ -1188,13 +1236,11 @@ void frequencyCapGroup() {
             builder.setUserId(userId).setUserConsent(Consent(gdpr: true)),
       );
       final started = first.creativeFor(freqCapPlacement);
-      if (started == null || !started.isJourneyAd()) {
-        throw SkipScenario(
-          'the seeded frequency-cap fixture did not serve on '
-          '"$freqCapPlacement" — is `e2e_frequency_cap_journey` present?',
-        );
-      }
-      final liveInstance = started.journeyInstanceId;
+      check(
+          started != null && started.isJourneyAd(),
+          'instance 1 starts: '
+          '${refusal(first, freqCapPlacement, userId, liveSession)}');
+      final liveInstance = started!.journeyInstanceId;
 
       // Exhaust the remaining admissions with throwaway sessions.
       for (var i = 0; i < freqCapAmount; i++) {
