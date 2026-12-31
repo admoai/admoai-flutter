@@ -1127,6 +1127,10 @@ void trackingGroup() {
 // engine does not know is never counted, so a capped Journey is not started for
 // them, as for capped classic Ads (adhub#9927).
 // ────────────────────────────────────────────────────────────────────────────
+/// The GDPR consent E1 and E2 send with their own requests, and that a
+/// refusal message reports.
+const scenarioGdprConsent = true;
+
 /// A probe the cap rules cannot refuse: a fresh session and a fresh user id
 /// with GDPR consent. When even it gets no Journey, the fixture is not seeded on
 /// this stack or Journeys are off, and the scenario is skipped. When it serves, a
@@ -1167,7 +1171,7 @@ String refusal(Served served, String placement, String userId, String session) {
   } on FormatException {
     warnings = 'unreadable body';
   }
-  return 'sent user.id $userId, consent.gdpr true, session $session on '
+  return 'sent user.id $userId, consent.gdpr $scenarioGdprConsent, session $session on '
       '"$placement"; got no Journey (HTTP ${served.statusCode}); '
       'warnings: $warnings';
 }
@@ -1193,8 +1197,9 @@ void frequencyCapGroup() {
           placements: [freqCapPlacement],
           sessionId: sessionId,
           opt: JourneyOpt.optIn,
-          configure: (builder) =>
-              builder.setUserId(userId).setUserConsent(Consent(gdpr: true)),
+          configure: (builder) => builder
+              .setUserId(userId)
+              .setUserConsent(Consent(gdpr: scenarioGdprConsent)),
         );
         final creative = served.creativeFor(freqCapPlacement);
         check(
@@ -1232,8 +1237,9 @@ void frequencyCapGroup() {
         placements: [freqCapPlacement],
         sessionId: liveSession,
         opt: JourneyOpt.optIn,
-        configure: (builder) =>
-            builder.setUserId(userId).setUserConsent(Consent(gdpr: true)),
+        configure: (builder) => builder
+            .setUserId(userId)
+            .setUserConsent(Consent(gdpr: scenarioGdprConsent)),
       );
       final started = first.creativeFor(freqCapPlacement);
       check(
@@ -1249,8 +1255,9 @@ void frequencyCapGroup() {
           placements: [freqCapPlacement],
           sessionId: freshSession('e2_fill_$i'),
           opt: JourneyOpt.optIn,
-          configure: (builder) =>
-              builder.setUserId(userId).setUserConsent(Consent(gdpr: true)),
+          configure: (builder) => builder
+              .setUserId(userId)
+              .setUserConsent(Consent(gdpr: scenarioGdprConsent)),
         );
       }
 
@@ -1260,8 +1267,9 @@ void frequencyCapGroup() {
         placements: [freqCapPlacement],
         sessionId: freshSession('e2_refused'),
         opt: JourneyOpt.optIn,
-        configure: (builder) =>
-            builder.setUserId(userId).setUserConsent(Consent(gdpr: true)),
+        configure: (builder) => builder
+            .setUserId(userId)
+            .setUserConsent(Consent(gdpr: scenarioGdprConsent)),
       );
       final refusedCreative = refused.creativeFor(freqCapPlacement);
       check(refusedCreative == null || !refusedCreative.isJourneyAd(),
@@ -1273,8 +1281,9 @@ void frequencyCapGroup() {
         placements: [freqCapLaterPlacement],
         sessionId: liveSession,
         opt: JourneyOpt.optIn,
-        configure: (builder) =>
-            builder.setUserId(userId).setUserConsent(Consent(gdpr: true)),
+        configure: (builder) => builder
+            .setUserId(userId)
+            .setUserConsent(Consent(gdpr: scenarioGdprConsent)),
       );
       final continuation = continued.creativeFor(freqCapLaterPlacement);
       check(
