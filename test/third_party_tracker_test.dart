@@ -436,6 +436,55 @@ void main() {
           ['https://agency.example/any', 'https://agency.example/spec']);
     });
 
+    test(
+        'D23 click - an any and a specific tracker sharing one URL are one '
+        'GET per click', () async {
+      final (sdk, captured) = await sdkWithCapture();
+      final info = trackingWith([
+        tracker(
+            id: 'tpt_any',
+            eventType: 'click',
+            matchType: 'any',
+            url: 'https://agency.example/same'),
+        tracker(
+            id: 'tpt_spec',
+            eventType: 'click',
+            matchType: 'specific',
+            eventKey: 'cta_tap',
+            url: 'https://agency.example/same'),
+      ]);
+      sdk.fireClick(info, key: 'cta_tap');
+      await settle();
+      expect(agencyUrls(captured), hasLength(1));
+
+      // Each click is its own invocation, so a second click sends it again.
+      sdk.fireClick(info, key: 'cta_tap');
+      await settle();
+      expect(agencyUrls(captured), hasLength(2));
+    });
+
+    test(
+        'B16 specific - a tracker naming a key the creative has no click URL '
+        'for fires nothing', () async {
+      final (sdk, captured) = await sdkWithCapture();
+      final info = trackingWith([
+        tracker(
+            id: 'tpt_any',
+            eventType: 'click',
+            matchType: 'any',
+            url: 'https://agency.example/any'),
+        tracker(
+            id: 'tpt_spec',
+            eventType: 'click',
+            matchType: 'specific',
+            eventKey: 'save_offer',
+            url: 'https://agency.example/spec'),
+      ]);
+      sdk.fireClick(info, key: 'save_offer');
+      await settle();
+      expect(captured, isEmpty);
+    });
+
     test('D23 - byte-identical URLs dedupe within one invocation', () async {
       final (sdk, captured) = await sdkWithCapture();
       sdk.fireImpression(trackingWith([

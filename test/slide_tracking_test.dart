@@ -232,6 +232,48 @@ void main() {
     },
   );
 
+  test('a slide with two default clicks sends both but fans out once per tap',
+      () async {
+    final c = creative([
+      {
+        'slideId': 'slide_1',
+        'position': 1,
+        'contents': <dynamic>[],
+        'tracking': {
+          'views': [
+            {'key': 'slide_view', 'url': 'https://t/slide1/view'},
+          ],
+          'clicks': [
+            {'key': 'default', 'url': 'https://t/slide1/click-a'},
+            {'key': 'default', 'url': 'https://t/slide1/click-b'},
+          ],
+        },
+      },
+    ]);
+    final (sdk, client, _) = sdkWithCapture();
+
+    sdk.trackSlideClick(c.slides[0], c);
+    await settle();
+
+    final firstParty = client.dispatched
+        .where((u) => u.startsWith('https://t/'))
+        .toList()
+      ..sort();
+    expect(firstParty, [
+      'https://t/slide1/click-a',
+      'https://t/slide1/click-b',
+      'https://t/slide1/view',
+    ]);
+    final thirdParty = client.dispatched
+        .where((u) => u.startsWith('https://agency.example/'))
+        .toList()
+      ..sort();
+    expect(thirdParty, [
+      'https://agency.example/any',
+      'https://agency.example/default',
+    ]);
+  });
+
   test('a slide view never fans out third-party trackers', () async {
     final c = creative([slideJson(1), slideJson(2)]);
     final (sdk, client, _) = sdkWithCapture();
