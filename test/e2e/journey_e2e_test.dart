@@ -1121,6 +1121,9 @@ void trackingGroup() {
 // blocks continuation of an active instance, and it is skipped entirely when
 // `user.id` is absent — so every scenario here must set a user id, and it must be
 // unique per run or the cap keys collide across runs and the suite is a one-shot.
+// Every call also sends GDPR consent: a user with no consent whose location the
+// engine does not know is never counted, so a capped Journey is not started for
+// them, as for capped classic Ads (adhub#9927).
 // ────────────────────────────────────────────────────────────────────────────
 void frequencyCapGroup() {
   scenario(
@@ -1141,7 +1144,8 @@ void frequencyCapGroup() {
           placements: [freqCapPlacement],
           sessionId: freshSession('e1_$attempt'),
           opt: JourneyOpt.optIn,
-          configure: (builder) => builder.setUserId(userId),
+          configure: (builder) =>
+              builder.setUserId(userId).setUserConsent(Consent(gdpr: true)),
         );
         final creative = served.creativeFor(freqCapPlacement);
         if (attempt == 1 && (creative == null || !creative.isJourneyAd())) {
@@ -1180,7 +1184,8 @@ void frequencyCapGroup() {
         placements: [freqCapPlacement],
         sessionId: liveSession,
         opt: JourneyOpt.optIn,
-        configure: (builder) => builder.setUserId(userId),
+        configure: (builder) =>
+            builder.setUserId(userId).setUserConsent(Consent(gdpr: true)),
       );
       final started = first.creativeFor(freqCapPlacement);
       if (started == null || !started.isJourneyAd()) {
@@ -1198,7 +1203,8 @@ void frequencyCapGroup() {
           placements: [freqCapPlacement],
           sessionId: freshSession('e2_fill_$i'),
           opt: JourneyOpt.optIn,
-          configure: (builder) => builder.setUserId(userId),
+          configure: (builder) =>
+              builder.setUserId(userId).setUserConsent(Consent(gdpr: true)),
         );
       }
 
@@ -1208,7 +1214,8 @@ void frequencyCapGroup() {
         placements: [freqCapPlacement],
         sessionId: freshSession('e2_refused'),
         opt: JourneyOpt.optIn,
-        configure: (builder) => builder.setUserId(userId),
+        configure: (builder) =>
+            builder.setUserId(userId).setUserConsent(Consent(gdpr: true)),
       );
       final refusedCreative = refused.creativeFor(freqCapPlacement);
       check(refusedCreative == null || !refusedCreative.isJourneyAd(),
@@ -1220,7 +1227,8 @@ void frequencyCapGroup() {
         placements: [freqCapLaterPlacement],
         sessionId: liveSession,
         opt: JourneyOpt.optIn,
-        configure: (builder) => builder.setUserId(userId),
+        configure: (builder) =>
+            builder.setUserId(userId).setUserConsent(Consent(gdpr: true)),
       );
       final continuation = continued.creativeFor(freqCapLaterPlacement);
       check(
