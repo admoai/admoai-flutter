@@ -144,7 +144,7 @@ void main() {
     _fails({'templateKey': 'card', 'somethingFromSchemaVersion5': true});
   });
 
-  test('the runner refuses every schemaVersion but 6 to 13', () {
+  test('the runner refuses every schemaVersion but 6 to 14', () {
     expect(supportedSchemaVersions, equals({6, 7, 8, 9, 10, 11, 12, 13, 14}));
   });
 
