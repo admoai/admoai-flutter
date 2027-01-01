@@ -319,14 +319,21 @@ void assertRealNetworkingEnabled() {
   }
 }
 
+/// The language every driver sends as `Accept-Language`, through the SDK's own
+/// `defaultLanguage`, unless a scenario names another (the same `en` the iOS and
+/// Android runners send).
+const e2eLanguage = 'en';
+
 /// Builds a driver over the real public entry point.
 ///
 /// [apiVersion] is passed through so a scenario can prove the version gate by
-/// omitting it.
+/// omitting it, and [defaultLanguage] so a scenario can set the SDK's language
+/// (schemaVersion 14) or, with `null`, set none.
 Future<Driver> newDriver({
   String? apiVersion = _defaultVersion,
   String? sessionId,
   String? baseUrl,
+  String? defaultLanguage = e2eLanguage,
 }) async {
   final logs = <LogRecord>[];
   final logger = Logger('e2e-${_sessionCounter++}')
@@ -338,6 +345,7 @@ Future<Driver> newDriver({
     config: SDKConfig(
       baseUrl: baseUrl ?? e2eBaseUrl,
       apiVersion: apiVersion == _defaultVersion ? e2eApiVersion : apiVersion,
+      defaultLanguage: defaultLanguage,
       logger: logger,
       requestTimeout: const Duration(seconds: 20),
     ),

@@ -70,6 +70,33 @@ void main() {
     });
   });
 
+  test('metadata: language is read from the served metadata (schemaVersion 14)',
+      () {
+    final es = Creative.fromJson({
+      'contents': <dynamic>[],
+      'advertiser': {'name': 'A'},
+      'template': {'key': 'card', 'style': 'tall'},
+      'tracking': <String, dynamic>{},
+      'metadata': {
+        'adId': 'ad_1',
+        'creativeId': 'c_1',
+        'templateId': 't_1',
+        'placementId': 'p_1',
+        'priority': 'standard',
+        'language': 'es',
+      },
+    });
+    _passes({
+      'metadata': {'language': 'es'},
+    }, creative: es);
+    _fails({
+      'metadata': {'language': 'en'},
+    }, creative: es);
+    _fails({
+      'metadata': {'language': 'es'},
+    });
+  });
+
   test('metadata: a key this SDK does not know fails loudly', () {
     _fails({
       'metadata': {'somethingNew': null},
@@ -117,8 +144,8 @@ void main() {
     _fails({'templateKey': 'card', 'somethingFromSchemaVersion5': true});
   });
 
-  test('the runner refuses every schemaVersion but 6 to 13', () {
-    expect(supportedSchemaVersions, equals({6, 7, 8, 9, 10, 11, 12, 13}));
+  test('the runner refuses every schemaVersion but 6 to 14', () {
+    expect(supportedSchemaVersions, equals({6, 7, 8, 9, 10, 11, 12, 13, 14}));
   });
 
   test('a scenario key the runner does not execute is known or fails', () {

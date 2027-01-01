@@ -130,17 +130,60 @@ void main() {
     expect(_json(body).containsKey('interactiveExperience'), isFalse);
   });
 
-  test('schemaVersion 6 to 13 is accepted and 14 refused', () {
-    for (final v in [6, 7, 8, 9, 10, 11, 12, 13]) {
+  test('schemaVersion 6 to 14 is accepted and 15 refused', () {
+    for (final v in [6, 7, 8, 9, 10, 11, 12, 13, 14]) {
       expect(() => requireSupportedSchemaVersion(v), returnsNormally);
     }
     expect(() => requireSupportedSchemaVersion(5), throwsStateError);
-    expect(() => requireSupportedSchemaVersion(14), throwsStateError);
+    expect(() => requireSupportedSchemaVersion(15), throwsStateError);
     try {
-      requireSupportedSchemaVersion(14);
+      requireSupportedSchemaVersion(15);
     } on StateError catch (e) {
       expect(e.message, contains('supportedTypes'));
     }
+  });
+
+  group('request.acceptLanguage (schemaVersion 14)', () {
+    test('absent sends the shared language, a code is the SDK\'s own setting',
+        () {
+      expect(knownRequestKeys, contains('acceptLanguage'));
+      expect(scenarioLanguage('L0', {'placements': []}), 'en');
+      expect(scenarioLanguage('L1', {'acceptLanguage': 'fr'}), 'fr');
+      expect(scenarioLanguage('L2', {'acceptLanguage': 'pt-BR'}), 'pt-BR');
+
+      final sdk = AdMoai.forTesting(
+        config: SDKConfig(
+          baseUrl: 'https://test.admoai.com',
+          defaultLanguage: scenarioLanguage('L1', {'acceptLanguage': 'fr'}),
+        ),
+      );
+      final builder = sdk.createRequestBuilder()..addPlacement(key: 'home');
+      expect(sdk.getHttpRequest(builder.build()).headers!['Accept-Language'],
+          'fr');
+    });
+
+    test('no language, or a value that is not a language code, is refused', () {
+      // "omit" (send no language) has no single outcome across the SDKs: iOS
+      // sends the system's.
+      expect(
+          () => scenarioLanguage('L3', {'acceptLanguage': 'omit'}),
+          throwsA(isA<StateError>().having((e) => e.message, 'message',
+              contains('cannot send a request with no language'))));
+      // An explicit null is not an absent key: it is refused, never read as
+      // the shared language.
+      for (final bad in <Object?>[
+        null,
+        '',
+        3,
+        ['fr'],
+        'fr, en;q=0.5'
+      ]) {
+        expect(
+            () => scenarioLanguage('L4', {'acceptLanguage': bad}),
+            throwsA(isA<StateError>().having((e) => e.message, 'message',
+                contains('L4: request.acceptLanguage'))));
+      }
+    });
   });
 
   group('request.interactiveExperience.supportedTypes (schemaVersion 10)', () {

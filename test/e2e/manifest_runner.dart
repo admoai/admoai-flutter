@@ -31,8 +31,9 @@ import 'journey_e2e_harness.dart';
 /// `latencyPair` on a live scenario (4.3.0); 10 adds `request.interactiveExperience.supportedTypes`
 /// (4.6.0); 11 lets `expect.creative.interactiveExperience` omit `prefillAttributeKeys` (the
 /// descriptor then carries none); 12 adds the `slideChange` step of `slideTracking`; 13 adds
-/// the declared type `save_to_wallet`.
-const supportedSchemaVersions = {6, 7, 8, 9, 10, 11, 12, 13};
+/// the declared type `save_to_wallet`; 14 adds `request.acceptLanguage` and
+/// `expect.creative.metadata.language`.
+const supportedSchemaVersions = {6, 7, 8, 9, 10, 11, 12, 13, 14};
 
 /// Throws a [StateError] naming the fix when [schemaVersion] is not one this runner executes.
 void requireSupportedSchemaVersion(Object? schemaVersion) {
@@ -41,7 +42,7 @@ void requireSupportedSchemaVersion(Object? schemaVersion) {
     'scenarios.json is schemaVersion $schemaVersion; this runner knows schemaVersion '
     '${(supportedSchemaVersions.toList()..sort()).join(' and ')} (the live expect.creative keys metadata, templateKey, contentKeys, '
     'styleIn, journeyStageKey, slides and clickKeys, and slideTracking on a live scenario; request.device and a request.custom[].value that is a list of strings; '
-    'and, from schemaVersion 7, request.interactiveExperience sent through the Lead Generation opt-in, from schemaVersion 8 expect.creative.interactiveExperience, and from schemaVersion 9 latencyPair, from schemaVersion 10 request.interactiveExperience.supportedTypes sent through the per-type declarations, from schemaVersion 11 expect.creative.interactiveExperience without prefillAttributeKeys, from schemaVersion 12 the slideChange step of slideTracking, and from schemaVersion 13 the declared type save_to_wallet); fixtureScenarios and their slideTracking run as unit tests in '
+    'and, from schemaVersion 7, request.interactiveExperience sent through the Lead Generation opt-in, from schemaVersion 8 expect.creative.interactiveExperience, and from schemaVersion 9 latencyPair, from schemaVersion 10 request.interactiveExperience.supportedTypes sent through the per-type declarations, from schemaVersion 11 expect.creative.interactiveExperience without prefillAttributeKeys, from schemaVersion 12 the slideChange step of slideTracking, from schemaVersion 13 the declared type save_to_wallet, and from schemaVersion 14 request.acceptLanguage and expect.creative.metadata.language); fixtureScenarios and their slideTracking run as unit tests in '
     'test/fixture_scenarios_test.dart',
   );
 }
@@ -95,11 +96,15 @@ Future<void> _run(Map<String, dynamic> entry, List<String> notes) async {
           'carries no Lead Generation support');
     }
   }
+  // The language is the SDK's own defaultLanguage, so it goes out as
+  // Accept-Language through the SDK, never as a header the runner adds.
+  final language = scenarioLanguage(entry['id'] as String? ?? '?', request);
   final driver = await (rawVersion == null
-      ? newDriver(baseUrl: baseUrl)
+      ? newDriver(baseUrl: baseUrl, defaultLanguage: language)
       : newDriver(
           apiVersion: rawVersion == 'none' ? null : rawVersion,
-          baseUrl: baseUrl));
+          baseUrl: baseUrl,
+          defaultLanguage: language));
 
   try {
     applyScenarioDevice(driver.sdk, request['device']);
@@ -825,7 +830,29 @@ const knownRequestKeys = {
   'distance',
   'device',
   'interactiveExperience', // schemaVersion 7
+  'acceptLanguage', // schemaVersion 14
 };
+
+/// The SDK `defaultLanguage` for a scenario's `request.acceptLanguage`
+/// (schemaVersion 14): absent → the shared language, a language code ("fr",
+/// "pt-BR") → that code, set as the SDK's own setting so it goes out as
+/// `Accept-Language` through the SDK. There is no "send none" value: an iOS app
+/// that sets no language sends the system's languages, so that case has no
+/// single outcome across the SDKs and lives in the hand-written suites
+/// (adhub#10042). Anything else fails the scenario, an explicit `null`
+/// included: only an absent key means the shared language.
+String scenarioLanguage(String id, Map<String, dynamic> request) {
+  if (!request.containsKey('acceptLanguage')) return e2eLanguage;
+  final raw = request['acceptLanguage'];
+  check(
+      raw is String && _languageCode.hasMatch(raw),
+      '$id: request.acceptLanguage must be a language code such as "fr" or '
+      '"pt-BR" (got $raw); this runner cannot send a request with no language '
+      '(adhub#10042)');
+  return raw as String;
+}
+
+final _languageCode = RegExp(r'^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$');
 
 const knownPlacementKeys = {
   'key',
