@@ -170,6 +170,10 @@ void main() {
   group('§H CPT & completion', completionGroup);
   group('§J mandatory/optional & targeting', targetingGroup);
 
+  // An app that sets no language (adhub#10042): the one language case the
+  // shared list cannot state.
+  group('§N an app that sets no language', noLanguageGroup);
+
   // Last: the most setup-heavy groups. §F spends real wall-clock waiting out a
   // 5-second runtime-state TTL.
   // Shared cross-SDK manifest: normal ads, placement options, video delivery, the error
@@ -2045,3 +2049,100 @@ void metricEmissionGroup() {
     // Time = avg_duration x 30/100 (the pct seeded on e2e_cpt_final_journey).
   });
 }
+
+// ────────────────────────────────────────────────────────────────────────────
+// §N An app that sets no language (adhub#10042).
+//
+// The shared scenarios cannot say "send no language": the iOS SDK cannot send a
+// request without one (URLSession adds the system's Accept-Language), so the
+// case lives here, in the Flutter and Android hand-written suites. With
+// `defaultLanguage` unset, this SDK sends no Accept-Language, so the engine
+// serves the Journey Ad's default language: Spanish on this placement, not
+// English, the first by its code.
+//
+// SKIP only when the engine answers with exactly one error, code 10017, saying
+// this placement key "was not found": an engine older than adhub#9941's seed.
+// The same code 10017 is also the engine's "No ads found for placement" WARNING
+// on a served 200, so the skip is told apart by error vs warning and by the
+// message, never by the code alone. Every other answer that is not Spanish is a
+// FAIL that prints what was sent and what came back.
+// ────────────────────────────────────────────────────────────────────────────
+
+/// The Journey behind the shared scenarios JL1 and JL3 (adhub#9937,
+/// adhub#9941): one Card screen written in Spanish and English, whose Journey Ad
+/// lists Spanish then English, Spanish its default.
+const languagePlacement = 'sdk_journey_language';
+const languageDefinition = 'sdk_journey_language_journey';
+const languageDefault = 'es';
+
+/// The engine's error when the placement is not in its database (HTTP 422).
+const placementNotFound = 10017;
+
+void noLanguageGroup() {
+  scenario(report, 'N1',
+      "an app that sets no language is served the Journey Ad's default language",
+      (notes) async {
+    const String? language = null;
+    final session = freshSession('n1');
+    final sent = 'POST /v1/decision placement=$languagePlacement '
+        'session=$session journeyOpt=in X-Decision-Version=$e2eApiVersion '
+        'defaultLanguage=${language ?? '<unset> (no Accept-Language)'}';
+    final driver = await newDriver(defaultLanguage: language);
+    try {
+      final builder = driver.sdk.createRequestBuilder()
+        ..addPlacement(key: languagePlacement)
+        ..setSessionId(session)
+        ..setJourneyOpt(JourneyOpt.optIn);
+      final APIResponse<List<Decision>> response;
+      try {
+        response = await driver.sdk.requestAds(builder.build());
+      } on ValidationError catch (e) {
+        final only = e.errors.length == 1 ? e.errors.single : null;
+        if (only != null &&
+            only.code == placementNotFound &&
+            only.message ==
+                'The placement key `$languagePlacement` was not found') {
+          throw SkipScenario(
+              "this engine has no placement '$languagePlacement' "
+              '(HTTP 422, error 10017 "${only.message}"): it predates the '
+              'adhub#9941 seed');
+        }
+        throw StateError('the engine refused the request. Sent: $sent. '
+            'Answer: HTTP 422 ${_describeErrors(e.errors)}');
+      } on APIError catch (e) {
+        throw StateError('the engine refused the request. Sent: $sent. '
+            'Answer: ${e.message}');
+      }
+      final wireLanguage =
+          response.response.request?.headers['Accept-Language'] ?? '<none>';
+      final decision = (response.body.data ?? const <Decision>[])
+          .where((d) => d.placement == languagePlacement)
+          .firstOrNull;
+      final creative = decision == null || decision.isNoAd
+          ? null
+          : decision.creatives!.first;
+      final answer = 'Accept-Language on the wire=$wireLanguage. '
+          'Answer: HTTP ${response.response.statusCode} '
+          'definitionKey=${creative?.journeyDefinitionKey ?? '<none>'} '
+          'metadata.language=${creative?.metadata?.language ?? '<none>'} '
+          'warnings=${response.body.warnings.map((w) => '[${w.code}] ${w.message}').join(', ')}';
+      check(
+          creative != null &&
+              creative.isJourneyAd() &&
+              creative.journeyDefinitionKey == languageDefinition,
+          'the Journey $languageDefinition serves on $languagePlacement. '
+          'Sent: $sent. $answer');
+      check(
+          creative!.metadata?.language == languageDefault,
+          "metadata.language is the Journey Ad's default $languageDefault. "
+          'Sent: $sent. $answer');
+      notes.add(answer);
+    } finally {
+      driver.dispose();
+    }
+  });
+}
+
+String _describeErrors(List<AdMoaiError> errors) => errors.isEmpty
+    ? 'errors=<none>'
+    : 'errors=${errors.map((e) => '[${e.code}] ${e.message}').join(', ')}';
