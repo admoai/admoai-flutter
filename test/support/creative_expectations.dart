@@ -11,6 +11,7 @@ const supportedMetadataKeys = [
   'effectiveStandardFormatVersion',
   'templateSource',
   'assetContext',
+  'language',
 ];
 
 /// `metadata`: for each listed key the served value equals the expected one; JSON null expects
@@ -39,6 +40,8 @@ void checkMetadataExpectation(String id, dynamic expected, Metadata? metadata) {
         _expectOptional(id, entry.key, metadata?.templateSource, entry.value);
       case 'assetContext':
         _expectOptional(id, entry.key, metadata?.assetContext, entry.value);
+      case 'language':
+        _expectOptional(id, entry.key, metadata?.language, entry.value);
       default:
         fail(
           '$id: unknown metadata expect key ${entry.key} '
