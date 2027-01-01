@@ -98,8 +98,7 @@ Future<void> _run(Map<String, dynamic> entry, List<String> notes) async {
   }
   // The language is the SDK's own defaultLanguage, so it goes out as
   // Accept-Language through the SDK, never as a header the runner adds.
-  final language = scenarioLanguage(
-      entry['id'] as String? ?? '?', request['acceptLanguage']);
+  final language = scenarioLanguage(entry['id'] as String? ?? '?', request);
   final driver = await (rawVersion == null
       ? newDriver(baseUrl: baseUrl, defaultLanguage: language)
       : newDriver(
@@ -840,9 +839,11 @@ const knownRequestKeys = {
 /// `Accept-Language` through the SDK. There is no "send none" value: an iOS app
 /// that sets no language sends the system's languages, so that case has no
 /// single outcome across the SDKs and lives in the hand-written suites
-/// (adhub#10042). Anything else fails the scenario.
-String scenarioLanguage(String id, Object? raw) {
-  if (raw == null) return e2eLanguage;
+/// (adhub#10042). Anything else fails the scenario, an explicit `null`
+/// included: only an absent key means the shared language.
+String scenarioLanguage(String id, Map<String, dynamic> request) {
+  if (!request.containsKey('acceptLanguage')) return e2eLanguage;
+  final raw = request['acceptLanguage'];
   check(
       raw is String && _languageCode.hasMatch(raw),
       '$id: request.acceptLanguage must be a language code such as "fr" or '

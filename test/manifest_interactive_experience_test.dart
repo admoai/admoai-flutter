@@ -147,14 +147,14 @@ void main() {
     test('absent sends the shared language, a code is the SDK\'s own setting',
         () {
       expect(knownRequestKeys, contains('acceptLanguage'));
-      expect(scenarioLanguage('L0', null), 'en');
-      expect(scenarioLanguage('L1', 'fr'), 'fr');
-      expect(scenarioLanguage('L2', 'pt-BR'), 'pt-BR');
+      expect(scenarioLanguage('L0', {'placements': []}), 'en');
+      expect(scenarioLanguage('L1', {'acceptLanguage': 'fr'}), 'fr');
+      expect(scenarioLanguage('L2', {'acceptLanguage': 'pt-BR'}), 'pt-BR');
 
       final sdk = AdMoai.forTesting(
         config: SDKConfig(
           baseUrl: 'https://test.admoai.com',
-          defaultLanguage: scenarioLanguage('L1', 'fr'),
+          defaultLanguage: scenarioLanguage('L1', {'acceptLanguage': 'fr'}),
         ),
       );
       final builder = sdk.createRequestBuilder()..addPlacement(key: 'home');
@@ -166,12 +166,20 @@ void main() {
       // "omit" (send no language) has no single outcome across the SDKs: iOS
       // sends the system's.
       expect(
-          () => scenarioLanguage('L3', 'omit'),
+          () => scenarioLanguage('L3', {'acceptLanguage': 'omit'}),
           throwsA(isA<StateError>().having((e) => e.message, 'message',
               contains('cannot send a request with no language'))));
-      for (final bad in <Object>['', 3, 'fr, en;q=0.5']) {
+      // An explicit null is not an absent key: it is refused, never read as
+      // the shared language.
+      for (final bad in <Object?>[
+        null,
+        '',
+        3,
+        ['fr'],
+        'fr, en;q=0.5'
+      ]) {
         expect(
-            () => scenarioLanguage('L4', bad),
+            () => scenarioLanguage('L4', {'acceptLanguage': bad}),
             throwsA(isA<StateError>().having((e) => e.message, 'message',
                 contains('L4: request.acceptLanguage'))));
       }
